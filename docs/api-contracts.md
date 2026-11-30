@@ -140,17 +140,46 @@ This document outlines the standard REST API contracts across all four modules t
 ### 2.5 Get Dashboard Summary
 - **Method**: `GET`
 - **Endpoint**: `/api/dashboard/summary`
-- **Headers**: `Authorization: Bearer <token>`
+- **Headers**: `Authorization: Bearer <token>` (Rate-limited & JWT-protected)
+- **Current Unavailable-Data Behavior**:
+  - `user` returns the authenticated patient's actual profile summary from MongoDB (password excluded).
+  - `stats` fields (`totalPrescriptions`, `totalLabReports`, `activeMedicationsCount`, `drugInteractionsDetected`) default to `0` and `recentRecords` is `[]` until Members 2 and 3 integrate their modules.
+  - `latestAssessment` is `null`, `riskTrend` is `[]`, and `assessmentStatus.available` is `false` until Member 4's ML prediction module generates a validated assessment.
+  - `healthRoadmapSummary` is `[]` and `roadmapStatus.available` is `false` until a personalized monitoring roadmap is generated.
+  - Note: Previously drafted top-level keys (`totalPrescriptions`, `totalLabReports`, `latestRiskAssessment`, `activeWarningsCount`) are not used; the implementation nests counts under `stats` and uses `latestAssessment` and `stats.drugInteractionsDetected`.
 - **Response** (`200 OK`):
   ```json
   {
     "success": true,
     "data": {
-      "totalPrescriptions": 4,
-      "totalLabReports": 3,
-      "recentRecords": [ ... ],
-      "latestRiskAssessment": { ... },
-      "activeWarningsCount": 1
+      "user": {
+        "id": "673cf901...",
+        "name": "John Doe",
+        "email": "john@example.com",
+        "age": null,
+        "gender": "other",
+        "bloodGroup": "O+",
+        "allergies": [],
+        "chronicConditions": []
+      },
+      "stats": {
+        "totalPrescriptions": 0,
+        "totalLabReports": 0,
+        "activeMedicationsCount": 0,
+        "drugInteractionsDetected": 0
+      },
+      "latestAssessment": null,
+      "assessmentStatus": {
+        "available": false,
+        "message": "No disease risk assessment has been generated yet."
+      },
+      "riskTrend": [],
+      "recentRecords": [],
+      "healthRoadmapSummary": [],
+      "roadmapStatus": {
+        "available": false,
+        "message": "No personalized health roadmap has been generated yet."
+      }
     }
   }
   ```

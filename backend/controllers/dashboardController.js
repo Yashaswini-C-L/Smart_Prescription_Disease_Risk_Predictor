@@ -9,7 +9,12 @@ const getDashboardSummary = async (req, res) => {
       user: {
         id: req.user._id,
         name: req.user.name,
-        email: req.user.email
+        email: req.user.email,
+        age: req.user.age ?? null,
+        gender: req.user.gender || null,
+        bloodGroup: req.user.bloodGroup || null,
+        allergies: Array.isArray(req.user.allergies) ? req.user.allergies : [],
+        chronicConditions: Array.isArray(req.user.chronicConditions) ? req.user.chronicConditions : []
       },
       stats: {
         totalPrescriptions: 0,
@@ -24,11 +29,11 @@ const getDashboardSummary = async (req, res) => {
       },
       riskTrend: [],
       recentRecords: [],
-      healthRoadmapSummary: [
-        { interval: "3 Months", task: "Routine Fasting Blood Sugar (FBS) review", status: "Upcoming" },
-        { interval: "6 Months", task: "Lipid Profile panel & BP monitoring", status: "Scheduled" },
-        { interval: "1 Year", task: "Comprehensive Annual Physical Examination", status: "Pending" }
-      ]
+      healthRoadmapSummary: [],
+      roadmapStatus: {
+        available: false,
+        message: 'No personalized health roadmap has been generated yet.'
+      }
     };
 
     res.status(200).json({

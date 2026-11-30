@@ -1241,21 +1241,31 @@ describe('10. Bcrypt 72-Byte UTF-8 Password Limit & Unfabricated Dashboard State
     assert.strictEqual(loginReq.getNextCalled(), true);
   });
 
-  it('dashboard summary returns explicit unavailable state instead of fabricated 28% risk score', async () => {
+  it('dashboard summary returns explicit unavailable states and real user profile summary without fabricated risk or roadmap', async () => {
     const { req, res } = mockReqRes({
       user: {
         _id: '673cf9010000000000000001',
         name: 'Fictional Patient',
-        email: 'patient@example.com'
+        email: 'patient@example.com',
+        age: 42,
+        gender: 'female',
+        bloodGroup: 'A+',
+        allergies: ['Penicillin'],
+        chronicConditions: ['Hypertension']
       }
     });
 
     await getDashboardSummary(req, res);
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.jsonData.success, true);
+    assert.strictEqual(res.jsonData.data.user.age, 42);
+    assert.strictEqual(res.jsonData.data.user.bloodGroup, 'A+');
+    assert.deepStrictEqual(res.jsonData.data.user.allergies, ['Penicillin']);
     assert.strictEqual(res.jsonData.data.latestAssessment, null);
     assert.strictEqual(res.jsonData.data.assessmentStatus.available, false);
     assert.match(res.jsonData.data.assessmentStatus.message, /no disease risk assessment/i);
     assert.deepStrictEqual(res.jsonData.data.riskTrend, []);
+    assert.deepStrictEqual(res.jsonData.data.healthRoadmapSummary, []);
+    assert.strictEqual(res.jsonData.data.roadmapStatus.available, false);
   });
 });
