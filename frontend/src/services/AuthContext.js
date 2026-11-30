@@ -18,7 +18,6 @@ export const AuthProvider = ({ children }) => {
             setUser(profileRes.data.user);
           }
         } catch (error) {
-          console.error('Session expired or invalid:', error);
           authService.logout();
           setUser(null);
           setToken(null);
@@ -28,6 +27,16 @@ export const AuthProvider = ({ children }) => {
     };
 
     initializeAuth();
+
+    // Listen for cross-tab or interceptor session expiration events
+    const handleAuthExpired = () => {
+      authService.logout();
+      setUser(null);
+      setToken(null);
+    };
+
+    window.addEventListener('auth:expired', handleAuthExpired);
+    return () => window.removeEventListener('auth:expired', handleAuthExpired);
   }, []);
 
   const login = async (credentials) => {

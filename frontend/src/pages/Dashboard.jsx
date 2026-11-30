@@ -19,15 +19,6 @@ import {
   CartesianGrid
 } from 'recharts';
 
-const sampleTrendData = [
-  { month: 'Jun', riskScore: 35 },
-  { month: 'Jul', riskScore: 32 },
-  { month: 'Aug', riskScore: 30 },
-  { month: 'Sep', riskScore: 34 },
-  { month: 'Oct', riskScore: 29 },
-  { month: 'Nov', riskScore: 28 },
-];
-
 const Dashboard = () => {
   const { user } = useAuth();
   const [summary, setSummary] = useState(null);
@@ -46,6 +37,14 @@ const Dashboard = () => {
 
     fetchSummary();
   }, []);
+
+  const hasAssessment =
+    summary?.latestAssessment !== null &&
+    summary?.latestAssessment !== undefined &&
+    summary?.latestAssessment?.riskScore !== null &&
+    summary?.latestAssessment?.riskScore !== undefined;
+
+  const trendData = Array.isArray(summary?.riskTrend) ? summary.riskTrend : [];
 
   const statCards = [
     {
@@ -71,8 +70,10 @@ const Dashboard = () => {
     },
     {
       title: 'Disease Risk Index',
-      value: `${summary?.latestAssessment?.riskScore || 28}%`,
-      label: `${summary?.latestAssessment?.riskCategory || 'Low'} progression risk`,
+      value: hasAssessment ? `${summary.latestAssessment.riskScore}%` : 'N/A',
+      label: hasAssessment
+        ? `${summary.latestAssessment.riskCategory || 'Assessed'} progression risk`
+        : (summary?.assessmentStatus?.message || 'No assessment generated yet'),
       icon: HeartPulse,
       color: 'emerald'
     }
@@ -132,41 +133,62 @@ const Dashboard = () => {
               <h2 className="text-sm font-semibold text-forest-dark">Health Risk Trend Indicator</h2>
               <p className="text-[11px] sm:text-xs text-gray-400">Assessed longitudinal disease risk (6-month retrospective)</p>
             </div>
-            <span className="self-start sm:self-auto text-xs font-medium px-2.5 py-1 bg-emerald-50 text-emerald-800 rounded-md border border-emerald-200 shrink-0">
-              Optimal / Low Risk
+            <span
+              className={`self-start sm:self-auto text-xs font-medium px-2.5 py-1 rounded-md border shrink-0 ${
+                hasAssessment
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-ivory text-forest-dark border-ivory-dark'
+              }`}
+            >
+              {hasAssessment
+                ? `${summary.latestAssessment.riskCategory || 'Assessed'} Risk`
+                : 'Assessment Pending'}
             </span>
           </div>
 
           <div className="h-60 sm:h-64 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={sampleTrendData} margin={{ top: 10, right: 10, left: -22, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="riskGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#263B36" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="#263B36" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E7E2D5" vertical={false} />
-                <XAxis dataKey="month" stroke="#8E9F86" fontSize={11} tickLine={false} />
-                <YAxis domain={[0, 100]} stroke="#8E9F86" fontSize={11} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '8px',
-                    border: '1px solid #E7E2D5',
-                    fontSize: '12px'
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="riskScore"
-                  stroke="#263B36"
-                  strokeWidth={2}
-                  fillOpacity={1}
-                  fill="url(#riskGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {trendData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={trendData} margin={{ top: 10, right: 10, left: -22, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="riskGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#263B36" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#263B36" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E7E2D5" vertical={false} />
+                  <XAxis dataKey="month" stroke="#8E9F86" fontSize={11} tickLine={false} />
+                  <YAxis domain={[0, 100]} stroke="#8E9F86" fontSize={11} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: '8px',
+                      border: '1px solid #E7E2D5',
+                      fontSize: '12px'
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="riskScore"
+                    stroke="#263B36"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#riskGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full w-full rounded-lg border border-dashed border-ivory-dark bg-ivory-light/50 flex flex-col items-center justify-center p-6 text-center">
+                <Activity className="w-8 h-8 text-sage-dark mb-2" />
+                <p className="text-sm font-medium text-forest-dark">
+                  No Disease Risk Assessment Available
+                </p>
+                <p className="text-xs text-gray-500 mt-1 max-w-sm leading-relaxed">
+                  {summary?.assessmentStatus?.message ||
+                    'An actual risk prediction has not yet been generated. Longitudinal trends will appear once an ML assessment is completed.'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

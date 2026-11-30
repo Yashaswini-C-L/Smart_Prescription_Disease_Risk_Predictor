@@ -1,12 +1,36 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret, JWT_CONFIG } = require('../config/jwtConfig');
 
-const generateToken = (id) => {
+// Valid 60-character bcrypt hash (work factor 12) for constant-time dummy comparison to prevent user enumeration
+const DUMMY_HASH = '$2a$12$tB7JwL1cwUmHm/8msLlWkOv3WQVj4w0uRHUZw/wD.jwEftQdNblMq';
+
+const logSafeAuthError = (context, error) => {
+  const errorName = error?.name || 'AuthError';
+  const errorCode = error?.code !== undefined ? ` (code: ${error.code})` : '';
+  console.error(`[Auth Error] ${context}: ${errorName}${errorCode}`);
+};
+
+/**
+ * Signs a JWT strictly using the centralized HS256 configuration,
+ * canonical subject claim (user ID), explicit issuer, and defined expiry.
+ * Avoids redundant or conflicting identity claims.
+ */
+const generateToken = (userId) => {
+  if (!userId) {
+    throw new Error('User ID is required to generate authentication token');
+  }
+
   return jwt.sign(
-    { id },
-    process.env.JWT_SECRET || 'dev_secret_key_smart_prescription_2026_jwt_token_secure',
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    {},
+    getJwtSecret(),
+    {
+      algorithm: JWT_CONFIG.algorithm,
+      issuer: JWT_CONFIG.issuer,
+      subject: userId.toString(),
+      expiresIn: JWT_CONFIG.expiresIn
+    }
   );
 };
 
@@ -17,35 +41,21 @@ const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide name, email, and password'
-      });
-    }
-
-    if (password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: 'Password must be at least 6 characters'
-      });
-    }
-
-    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        message: 'User already exists with this email'
+        message: 'An account with this email address already exists'
       });
     }
 
-    // Hash password
-    const salt = await bcrypt.genSalt(10);
+    // Hash password with bcrypt work factor of 12
+    const salt = await bcrypt.genSalt(12);
     const hashedPassword = await bcrypt.hash(password, salt);
 
     const user = await User.create({
       name,
-      email: email.toLowerCase(),
+      email,
       password: hashedPassword
     });
 
@@ -62,11 +72,18 @@ const registerUser = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Register error:', error);
+    // Handle MongoDB unique index duplicate-key race condition safely without revealing internal DB details
+    if (error?.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: 'An account with this email address already exists'
+      });
+    }
+
+    logSafeAuthError('Registration failure', error);
     res.status(500).json({
       success: false,
-      message: 'Server error during registration',
-      error: error.message
+      message: 'An error occurred during account registration'
     });
   }
 };
@@ -78,15 +95,11 @@ const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide email and password'
-      });
-    }
+    const user = await User.findOne({ email }).select('+password');
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
     if (!user) {
+      // Execute dummy compare to prevent timing-based user account enumeration
+      await bcrypt.compare(password, DUMMY_HASH);
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
@@ -117,11 +130,10 @@ const loginUser = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Login error:', error);
+    logSafeAuthError('Login failure', error);
     res.status(500).json({
       success: false,
-      message: 'Server error during login',
-      error: error.message
+      message: 'An error occurred during authentication'
     });
   }
 };
@@ -131,11 +143,12 @@ const loginUser = async (req, res) => {
 // @access  Private
 const getUserProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id);
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: 'User profile not found'
+        message: 'Patient profile not found'
       });
     }
 
@@ -144,10 +157,10 @@ const getUserProfile = async (req, res) => {
       data: { user }
     });
   } catch (error) {
+    logSafeAuthError('Get profile failure', error);
     res.status(500).json({
       success: false,
-      message: 'Server error fetching profile',
-      error: error.message
+      message: 'An error occurred while retrieving your profile'
     });
   }
 };
@@ -157,33 +170,26 @@ const getUserProfile = async (req, res) => {
 // @access  Private
 const updateUserProfile = async (req, res) => {
   try {
-    const {
-      name,
-      age,
-      gender,
-      bloodGroup,
-      contactNumber,
-      address,
-      allergies,
-      chronicConditions
-    } = req.body;
+    const updates = req.sanitizedProfile || {};
+    const userId = req.user?._id || req.user?.id;
 
-    const user = await User.findById(req.user.id);
+    const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: 'User profile not found'
+        message: 'Patient profile not found'
       });
     }
 
-    if (name) user.name = name;
-    if (age !== undefined) user.age = age;
-    if (gender) user.gender = gender;
-    if (bloodGroup) user.bloodGroup = bloodGroup;
-    if (contactNumber !== undefined) user.contactNumber = contactNumber;
-    if (address !== undefined) user.address = address;
-    if (allergies !== undefined) user.allergies = allergies;
-    if (chronicConditions !== undefined) user.chronicConditions = chronicConditions;
+    // Apply only validated and sanitized fields
+    if (updates.name !== undefined) user.name = updates.name;
+    if (updates.age !== undefined) user.age = updates.age;
+    if (updates.gender !== undefined) user.gender = updates.gender;
+    if (updates.bloodGroup !== undefined) user.bloodGroup = updates.bloodGroup;
+    if (updates.contactNumber !== undefined) user.contactNumber = updates.contactNumber;
+    if (updates.address !== undefined) user.address = updates.address;
+    if (updates.allergies !== undefined) user.allergies = updates.allergies;
+    if (updates.chronicConditions !== undefined) user.chronicConditions = updates.chronicConditions;
 
     const updatedUser = await user.save();
 
@@ -193,15 +199,17 @@ const updateUserProfile = async (req, res) => {
       data: { user: updatedUser }
     });
   } catch (error) {
+    logSafeAuthError('Update profile failure', error);
     res.status(500).json({
       success: false,
-      message: 'Server error updating profile',
-      error: error.message
+      message: 'An error occurred while updating your profile'
     });
   }
 };
 
 module.exports = {
+  DUMMY_HASH,
+  generateToken,
   registerUser,
   loginUser,
   getUserProfile,
