@@ -5,7 +5,9 @@ const userSchema = new mongoose.Schema(
     name: {
       type: String,
       required: [true, 'Please provide a name'],
-      trim: true
+      trim: true,
+      minlength: [2, 'Name must be at least 2 characters long'],
+      maxlength: [70, 'Name cannot exceed 70 characters']
     },
     email: {
       type: String,
@@ -13,39 +15,48 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      maxlength: [254, 'Email cannot exceed 254 characters'],
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+        /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/,
         'Please provide a valid email address'
       ]
     },
     password: {
       type: String,
       required: [true, 'Please provide a password'],
-      minlength: 6,
+      minlength: [8, 'Password must be at least 8 characters long'],
       select: false
     },
     age: {
       type: Number,
-      min: 0,
-      max: 125
+      min: [0, 'Age cannot be negative'],
+      max: [125, 'Age cannot exceed 125']
     },
     gender: {
       type: String,
-      enum: ['male', 'female', 'other'],
+      enum: {
+        values: ['male', 'female', 'other'],
+        message: '{VALUE} is not a supported gender'
+      },
       default: 'other'
     },
     bloodGroup: {
       type: String,
-      enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+      enum: {
+        values: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+        message: '{VALUE} is not a valid blood group'
+      },
       default: 'O+'
     },
     contactNumber: {
       type: String,
-      trim: true
+      trim: true,
+      maxlength: [25, 'Contact number cannot exceed 25 characters']
     },
     address: {
       type: String,
-      trim: true
+      trim: true,
+      maxlength: [200, 'Address cannot exceed 200 characters']
     },
     allergies: {
       type: [String],

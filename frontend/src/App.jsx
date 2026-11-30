@@ -50,7 +50,7 @@ function App() {
             path="/"
             element={
               <ProtectedRoute>
-                <Layout title="Patient Dashboard" />
+                <Layout />
               </ProtectedRoute>
             }
           >

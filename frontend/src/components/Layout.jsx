@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, matchRoutes } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
+
+const ROUTE_TITLE_CONFIG = [
+  { path: '/', title: 'Patient Dashboard' },
+  { path: '/profile', title: 'Patient Profile' },
+  { path: '/timeline', title: 'Medical Timeline & Records' },
+  { path: '/interactions', title: 'Drug-Drug Interaction Checker' },
+  { path: '/risk-assessment', title: 'Disease Risk Assessment' },
+  { path: '/roadmap', title: 'Health Monitoring Roadmap' }
+];
 
 const Layout = ({ title }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -14,6 +23,8 @@ const Layout = ({ title }) => {
   });
 
   const location = useLocation();
+  const matched = matchRoutes(ROUTE_TITLE_CONFIG, location);
+  const activeTitle = matched?.[matched.length - 1]?.route?.title || title || 'Patient Dashboard';
 
   // Close mobile sidebar automatically on navigation
   useEffect(() => {
@@ -72,7 +83,7 @@ const Layout = ({ title }) => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <Navbar
-          title={title}
+          title={activeTitle}
           onOpenMobileSidebar={() => setMobileOpen(true)}
         />
 
