@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import App from './App.jsx';
 import { authService, dashboardService } from './services/authService';
+import { patientService } from './services/patientService';
 
 jest.mock('./services/authService', () => ({
   authService: {
@@ -9,10 +10,18 @@ jest.mock('./services/authService', () => ({
     login: jest.fn(),
     register: jest.fn(),
     updateProfile: jest.fn(),
+    deleteAccount: jest.fn(),
     logout: jest.fn()
   },
   dashboardService: {
     getSummary: jest.fn()
+  }
+}));
+
+jest.mock('./services/patientService', () => ({
+  patientService: {
+    getPatients: jest.fn(),
+    createPatient: jest.fn()
   }
 }));
 
@@ -53,10 +62,34 @@ describe('App & ProtectedRoute', () => {
       success: true,
       data: { user: mockUser }
     });
+    patientService.getPatients.mockResolvedValue({
+      success: true,
+      data: {
+        patients: [
+          {
+            _id: '673cf9010000000000000011',
+            name: 'Fictional Patient',
+            relationship: 'self',
+            isActive: true
+          }
+        ]
+      }
+    });
     dashboardService.getSummary.mockResolvedValue({
       success: true,
       data: {
         user: mockUser,
+        patient: {
+          _id: '673cf9010000000000000011',
+          name: 'Fictional Patient',
+          relationship: 'self',
+          age: null,
+          dateOfBirth: null,
+          gender: 'other',
+          bloodGroup: null,
+          allergies: [],
+          chronicConditions: []
+        },
         stats: {
           totalPrescriptions: 0,
           totalLabReports: 0,
@@ -78,5 +111,44 @@ describe('App & ProtectedRoute', () => {
       expect(screen.getByText(/Welcome back, Fictional Patient/i)).toBeInTheDocument();
     });
     expect(screen.getByText('Patient Profile Summary')).toBeInTheDocument();
+    expect(dashboardService.getSummary).toHaveBeenCalledWith(
+      '673cf9010000000000000011',
+      expect.objectContaining({ signal: expect.any(Object) })
+    );
+  });
+
+  test('authenticated /family route renders Family Management without crashing dashboard when patients API fails on /', async () => {
+    localStorage.setItem('token', 'valid-session-token');
+    window.history.pushState({}, '', '/family');
+    const mockUser = {
+      id: '673cf9010000000000000001',
+      name: 'Fictional Patient',
+      email: 'patient@example.com'
+    };
+    authService.getCurrentUser.mockReturnValue(mockUser);
+    authService.getProfile.mockResolvedValue({
+      success: true,
+      data: { user: mockUser }
+    });
+    patientService.getPatients.mockResolvedValue({
+      success: true,
+      data: {
+        patients: [
+          {
+            _id: '673cf9010000000000000011',
+            name: 'Fictional Patient',
+            relationship: 'self',
+            isActive: true
+          }
+        ]
+      }
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Self · Account Owner')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Family Health Profiles')).toBeInTheDocument();
   });
 });

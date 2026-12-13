@@ -65,10 +65,36 @@ const userSchema = new mongoose.Schema(
     chronicConditions: {
       type: [String],
       default: []
+    },
+    activePatientCount: {
+      type: Number,
+      min: [0, 'Active patient count cannot be negative'],
+      select: false
+    },
+    isActive: {
+      type: Boolean,
+      default: true
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: [0, 'Token version cannot be negative'],
+      validate: {
+        validator: Number.isInteger,
+        message: 'Token version must be an integer'
+      }
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    toJSON: {
+      transform: (_doc, ret) => {
+        delete ret.password;
+        delete ret.activePatientCount;
+        delete ret.tokenVersion;
+        return ret;
+      }
+    }
   }
 );
 

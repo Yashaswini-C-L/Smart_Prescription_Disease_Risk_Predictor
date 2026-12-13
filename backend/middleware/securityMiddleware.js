@@ -125,7 +125,7 @@ const sanitizeParams = (req, res, next) => {
 /**
  * Enforces safe HTTP methods and rejects unused or dangerous verbs
  */
-const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'HEAD']);
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 
 const methodFilter = (req, res, next) => {
   if (!ALLOWED_METHODS.has(req.method)) {

@@ -14,8 +14,16 @@ export const AuthProvider = ({ children }) => {
       if (storedToken) {
         try {
           const profileRes = await authService.getProfile();
-          if (profileRes.success && profileRes.data?.user) {
+          if (
+            profileRes?.success &&
+            profileRes?.data?.user &&
+            profileRes.data.user.isActive !== false
+          ) {
             setUser(profileRes.data.user);
+          } else {
+            authService.logout();
+            setUser(null);
+            setToken(null);
           }
         } catch (error) {
           authService.logout();
@@ -65,6 +73,35 @@ export const AuthProvider = ({ children }) => {
     return res;
   };
 
+  const deleteAccount = async ({ currentPassword, confirmation }) => {
+    const res = await authService.deleteAccount({ currentPassword, confirmation });
+    if (res?.success) {
+      authService.logout();
+      setUser(null);
+      setToken(null);
+    }
+    return res;
+  };
+
+  const archiveAccount = async ({ currentPassword }) => {
+    const res = await authService.archiveAccount({ currentPassword });
+    if (res?.success) {
+      authService.logout();
+      setUser(null);
+      setToken(null);
+    }
+    return res;
+  };
+
+  const reactivateAccount = async ({ email, password }) => {
+    const res = await authService.reactivateAccount({ email, password });
+    if (res?.success && res?.data) {
+      setUser(res.data.user);
+      setToken(res.data.token);
+    }
+    return res;
+  };
+
   const logout = () => {
     authService.logout();
     setUser(null);
@@ -81,6 +118,9 @@ export const AuthProvider = ({ children }) => {
         login,
         register,
         updateProfile,
+        deleteAccount,
+        archiveAccount,
+        reactivateAccount,
         logout
       }}
     >

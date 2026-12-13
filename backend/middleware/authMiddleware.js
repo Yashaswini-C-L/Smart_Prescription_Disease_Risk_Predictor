@@ -81,6 +81,52 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if (req.user.isActive === false) {
+      return res.status(401).json({
+        success: false,
+        message: 'Account is archived. Please reactivate your account to continue.'
+      });
+    }
+
+    // Compare JWT tokenVersion against current DB tokenVersion.
+    // Legacy tokens without a tokenVersion claim map to version 0, so they only work
+    // before the user's first archive/invalidation increments DB tokenVersion >= 1.
+    const dbTokenVersion =
+      req.user.tokenVersion === undefined || req.user.tokenVersion === null
+        ? 0
+        : req.user.tokenVersion;
+
+    if (
+      typeof dbTokenVersion !== 'number' ||
+      !Number.isInteger(dbTokenVersion) ||
+      dbTokenVersion < 0
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Session has been invalidated, please log in again'
+      });
+    }
+
+    if (
+      decoded.tokenVersion !== undefined &&
+      (typeof decoded.tokenVersion !== 'number' ||
+        !Number.isInteger(decoded.tokenVersion) ||
+        decoded.tokenVersion < 0)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized, invalid token version'
+      });
+    }
+
+    const tokenVersion = decoded.tokenVersion === undefined ? 0 : decoded.tokenVersion;
+    if (tokenVersion !== dbTokenVersion) {
+      return res.status(401).json({
+        success: false,
+        message: 'Session has been invalidated, please log in again'
+      });
+    }
+
     next();
   } catch (dbError) {
     console.error('[Auth Middleware Database Error]', dbError.message);
