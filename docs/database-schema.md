@@ -29,27 +29,35 @@ Managed by: **Member 2**
 ```json
 {
   "_id": "ObjectId",
-  "userId": "ObjectId (Ref: 'User', Required)",
+  "userId": "ObjectId (Ref: 'User', Required, Indexed)",
   "recordType": "String (Enum: ['prescription', 'lab_report'], Required)",
-  "title": "String (Required)",
-  "recordDate": "Date (Required)",
-  "doctorOrLabName": "String",
-  "fileUrl": "String (Path or URL to uploaded PDF/image)",
-  "fileName": "String",
+  "title": "String (Required, 2-150 chars)",
+  "recordDate": "Date (Required, Indexed)",
+  "doctorOrLabName": "String (Optional, max 120 chars)",
+  "disease": "String (Optional, Disease / diagnosis info, max 200 chars)",
+  "description": "String (Optional, Report description or clinical notes, max 2000 chars)",
+  "fileName": "String (Original document filename, max 255 chars)",
+  "fileUrl": "String (Secure document storage reference, e.g. /api/records/:id/file)",
+  "storageKey": "String (Internal randomized filename stored outside public web root)",
+  "fileMimeType": "String (Enum: ['application/pdf', 'image/jpeg', 'image/png'])",
+  "fileSizeBytes": "Number (Max 10485760 bytes / 10 MB)",
   "medicines": [
     {
-      "name": "String",
-      "dosage": "String",
-      "frequency": "String",
-      "duration": "String"
+      "name": "String (Required when medicine entry provided, max 100 chars)",
+      "dosage": "String (Optional, max 60 chars)",
+      "frequency": "String (Optional, max 60 chars)",
+      "duration": "String (Optional, max 60 chars)"
     }
   ],
-  "extractedText": "String (OCR extracted text if applicable)",
-  "notes": "String",
   "createdAt": "Date (Default: now)",
   "updatedAt": "Date (Default: now)"
 }
 ```
+
+**Indexes & Validation Notes**:
+- Compound timeline index: `{ userId: 1, recordDate: -1, createdAt: -1 }`
+- Filtered timeline index: `{ userId: 1, recordType: 1, recordDate: -1 }`
+- Files are validated by extension, MIME type, and file header magic bytes (`PDF`, `JPG`, `PNG`) and stored with randomized keys (`storageKey`) never directly exposed without JWT ownership verification.
 
 ## 3. `medicines` & `druginteractions` Collection
 Managed by: **Member 3**

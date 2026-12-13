@@ -187,20 +187,25 @@ This document outlines the standard REST API contracts across all four modules t
 ---
 
 ## 3. Module 2: Medical Record Management (Member 2)
-- Target Branch: `member-2-records`
+- Owner: **Member 2** (`member-2-medical-records`)
+- **Cross-Module Dependencies**:
+  - **Module 1 (Dashboard)**: Reads `totalPrescriptions`, `totalLabReports`, `activeMedicationsCount`, and `recentRecords` from `MedicalRecord`.
+  - **Module 3 (Drug Interactions)**: Can consume `medicines` (`[{ name, dosage, frequency, duration }]`) from a patient's prescription records.
+  - **Module 4 (ML Risk & Roadmap)**: Can reference `disease`, `recordDate`, and `description` from longitudinal records.
 
 ### 3.1 Upload Prescription / Lab Report
 - **Method**: `POST`
 - **Endpoint**: `/api/records`
 - **Headers**: `Authorization: Bearer <token>`, `Content-Type: multipart/form-data`
 - **Form Data**:
-  - `file`: (binary document: PDF, JPG, PNG)
-  - `recordType`: `"prescription"` | `"lab_report"`
-  - `recordDate`: `"YYYY-MM-DD"`
-  - `title`: `"Dr. Smith Consultation"`
-  - `doctorOrLabName`: `"City Health Clinic"`
-  - `medicines`: JSON string of medicines `[{"name": "Metformin", "dosage": "500mg"}]`
-  - `notes`: `"Follow-up after blood sugar test"`
+  - `file`: (Optional or required binary document: `PDF`, `JPG`, `PNG`, max `10 MB`)
+  - `recordType`: `"prescription"` | `"lab_report"` (Required)
+  - `recordDate`: `"YYYY-MM-DD"` (Required)
+  - `title`: `"Dr. Smith Consultation"` (Required, 2–150 chars)
+  - `doctorOrLabName`: `"City Health Clinic"` (Optional)
+  - `disease`: `"Type 2 Diabetes"` (Optional; manual disease / diagnosis info)
+  - `medicines`: JSON string of medicines `[{"name": "Metformin", "dosage": "500mg", "frequency": "Twice daily", "duration": "30 days"}]` (Applicable to prescriptions)
+  - `description`: `"Follow-up after blood sugar test"` (Report description / clinical notes; also accepts `notes` alias)
 - **Response** (`201 Created`):
   ```json
   {
@@ -210,16 +215,32 @@ This document outlines the standard REST API contracts across all four modules t
       "_id": "673d0a...",
       "userId": "673cf901...",
       "recordType": "prescription",
+      "title": "Dr. Smith Consultation",
       "recordDate": "2026-11-20T00:00:00.000Z",
-      "fileUrl": "/uploads/prescription-123.pdf"
+      "doctorOrLabName": "City Health Clinic",
+      "disease": "Type 2 Diabetes",
+      "description": "Follow-up after blood sugar test",
+      "fileName": "prescription.pdf",
+      "fileUrl": "/api/records/673d0a.../file",
+      "fileMimeType": "application/pdf",
+      "fileSizeBytes": 42180,
+      "medicines": [
+        { "name": "Metformin", "dosage": "500mg", "frequency": "Twice daily", "duration": "30 days" }
+      ],
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "updatedAt": "2026-11-20T10:00:00.000Z"
     }
   }
   ```
 
 ### 3.2 Get Medical Records Timeline
 - **Method**: `GET`
-- **Endpoint**: `/api/records?type=all&sort=desc`
+- **Endpoint**: `/api/records?type=all&sort=desc&search=`
 - **Headers**: `Authorization: Bearer <token>`
+- **Query Params**:
+  - `type`: `all` | `prescription` | `lab_report` (default `all`)
+  - `sort`: `desc` | `asc` (sorts chronologically by `recordDate`, default `desc`)
+  - `search`: optional text filter across `title`, `disease`, `doctorOrLabName`, `description`, and `medicines.name`
 - **Response** (`200 OK`):
   ```json
   {
@@ -230,14 +251,28 @@ This document outlines the standard REST API contracts across all four modules t
         "recordType": "prescription",
         "recordDate": "2026-11-20T00:00:00.000Z",
         "title": "Cardiology Visit",
-        "medicines": ["Aspirin", "Atorvastatin"],
-        "fileUrl": "/uploads/sample.pdf"
+        "disease": "Hypertension",
+        "medicines": [{ "name": "Aspirin", "dosage": "75mg", "frequency": "Once daily", "duration": "30 days" }],
+        "fileName": "sample.pdf",
+        "fileUrl": "/api/records/673d0a.../file"
       }
     ]
   }
   ```
 
-### 3.3 Delete Medical Record
+### 3.3 Get Individual Medical Record
+- **Method**: `GET`
+- **Endpoint**: `/api/records/:id`
+- **Headers**: `Authorization: Bearer <token>`
+- **Response** (`200 OK`): Returns single record owned by authenticated user (`404` if not found or owned by another user).
+
+### 3.4 Retrieve Uploaded Document File
+- **Method**: `GET`
+- **Endpoint**: `/api/records/:id/file`
+- **Headers**: `Authorization: Bearer <token>`
+- **Response** (`200 OK`): Streams the stored PDF/JPG/PNG document inline after verifying JWT ownership.
+
+### 3.5 Delete Medical Record
 - **Method**: `DELETE`
 - **Endpoint**: `/api/records/:id`
 - **Headers**: `Authorization: Bearer <token>`

@@ -1,0 +1,522 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import {
+  FileText,
+  FlaskConical,
+  Upload,
+  Search,
+  ArrowUpDown,
+  Trash2,
+  Eye,
+  Calendar,
+  Building2,
+  Pill,
+  Stethoscope,
+  AlertCircle,
+  Check,
+  RefreshCw,
+  X,
+  ExternalLink
+} from 'lucide-react';
+import { recordService } from '../services/recordService';
+
+const formatRecordDate = (dateValue) => {
+  if (!dateValue) return 'Date unavailable';
+  const parsed = new Date(dateValue);
+  if (Number.isNaN(parsed.getTime())) return 'Date unavailable';
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
+};
+
+const MedicalTimeline = () => {
+  const location = useLocation();
+  const [records, setRecords] = useState([]);
+  const [filterType, setFilterType] = useState('all');
+  const [sortOrder, setSortOrder] = useState('desc');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [actionStatus, setActionStatus] = useState(() => ({
+    type: location.state?.statusMessage ? 'success' : '',
+    text: location.state?.statusMessage || ''
+  }));
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [viewingFileId, setViewingFileId] = useState(null);
+
+  useEffect(() => {
+    document.title = 'Medical Timeline & Records | Prescription AI';
+  }, []);
+
+  const fetchRecords = useCallback(
+    async (isMountedRef = { current: true }) => {
+      setIsLoading(true);
+      setLoadError('');
+
+      try {
+        const response = await recordService.getRecords({
+          type: filterType,
+          sort: sortOrder,
+          search: searchTerm
+        });
+        if (!isMountedRef.current) return;
+
+        if (response?.success && Array.isArray(response?.data)) {
+          setRecords(response.data);
+        } else {
+          setLoadError('Unable to load medical records. Please try again.');
+        }
+      } catch (err) {
+        if (!isMountedRef.current) return;
+        setLoadError(
+          err.response?.data?.message || 'Unable to load medical records. Please try again.'
+        );
+      } finally {
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [filterType, sortOrder, searchTerm]
+  );
+
+  useEffect(() => {
+    const isMountedRef = { current: true };
+    fetchRecords(isMountedRef);
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [fetchRecords]);
+
+  const counts = useMemo(() => {
+    let prescriptions = 0;
+    let labReports = 0;
+    for (const rec of records) {
+      if (rec.recordType === 'prescription') prescriptions += 1;
+      else if (rec.recordType === 'lab_report') labReports += 1;
+    }
+    return { total: records.length, prescriptions, labReports };
+  }, [records]);
+
+  const handleDeleteRecord = async (recordId) => {
+    setDeletingId(recordId);
+    setActionStatus({ type: '', text: '' });
+
+    try {
+      const res = await recordService.deleteRecord(recordId);
+      if (res?.success) {
+        setRecords((prev) => prev.filter((item) => item._id !== recordId));
+        setConfirmDeleteId(null);
+        setActionStatus({
+          type: 'success',
+          text: res.message || 'Record deleted successfully'
+        });
+      }
+    } catch (err) {
+      setActionStatus({
+        type: 'error',
+        text: err.response?.data?.message || 'Failed to delete medical record'
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleViewFile = async (record) => {
+    setViewingFileId(record._id);
+    setActionStatus({ type: '', text: '' });
+
+    try {
+      const blob = await recordService.fetchRecordFileBlob(record._id);
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+      setActionStatus({
+        type: 'error',
+        text: err.response?.data?.message || 'Unable to open attached document'
+      });
+    } finally {
+      setViewingFileId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      {/* Header Banner */}
+      <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <span className="text-[11px] font-semibold text-sage uppercase tracking-wider">
+            Digital Health Vault
+          </span>
+          <h1 className="text-lg sm:text-xl font-bold text-forest-dark mt-0.5">
+            Medical History Timeline
+          </h1>
+          <p className="text-xs text-gray-500 mt-1 max-w-2xl leading-relaxed">
+            Organize prescriptions and diagnostic laboratory reports chronologically by medical record date.
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <Link
+            to="/timeline/upload-prescription"
+            className="bg-forest hover:bg-forest-dark text-white font-medium text-xs sm:text-sm py-2.5 px-4 rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2 min-h-[44px]"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload Prescription</span>
+          </Link>
+
+          <Link
+            to="/timeline/upload-lab-report"
+            className="bg-ivory hover:bg-ivory-dark text-forest-dark font-semibold text-xs sm:text-sm py-2.5 px-4 rounded-lg border border-ivory-dark transition-colors flex items-center justify-center gap-2 min-h-[44px]"
+          >
+            <FlaskConical className="w-4 h-4" />
+            <span>Upload Lab Report</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Record Counts */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-gray-600">Visible Records</p>
+            <p className="text-xl font-bold text-forest-dark mt-1">{counts.total}</p>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-ivory flex items-center justify-center text-forest">
+            <Calendar className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-gray-600">Prescriptions</p>
+            <p className="text-xl font-bold text-forest-dark mt-1">{counts.prescriptions}</p>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-ivory flex items-center justify-center text-forest">
+            <FileText className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-gray-600">Laboratory Reports</p>
+            <p className="text-xl font-bold text-forest-dark mt-1">{counts.labReports}</p>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-ivory flex items-center justify-center text-forest">
+            <FlaskConical className="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+
+      {/* Status Banner */}
+      {actionStatus.text && (
+        <div
+          role={actionStatus.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-3 ${
+            actionStatus.type === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {actionStatus.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <Check className="w-4 h-4 shrink-0" />
+            )}
+            <span>{actionStatus.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionStatus({ type: '', text: '' })}
+            aria-label="Dismiss notification"
+            className="p-1 rounded hover:bg-black/5"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Filter, Search & Sort Controls */}
+      <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter record type">
+          {[
+            { value: 'all', label: 'All Records' },
+            { value: 'prescription', label: 'Prescriptions' },
+            { value: 'lab_report', label: 'Lab Reports' }
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setFilterType(tab.value)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors min-h-[38px] ${
+                filterType === tab.value
+                  ? 'bg-forest text-white shadow-sm'
+                  : 'bg-ivory text-forest-dark hover:bg-ivory-dark'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search title, disease, medicine..."
+              aria-label="Search medical records"
+              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-ivory-light border border-ivory-dark rounded-lg focus:outline-none focus:ring-2 focus:ring-forest/30 focus:border-forest"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+            className="px-3.5 py-2 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark flex items-center justify-center gap-1.5 min-h-[38px] shrink-0"
+          >
+            <ArrowUpDown className="w-3.5 h-3.5" />
+            <span>{sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Timeline Content */}
+      {isLoading ? (
+        <div
+          className="bg-white rounded-xl shadow-card border border-ivory-dark p-6 sm:p-8 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-sm font-medium text-forest-dark">Loading medical timeline...</p>
+          <p className="text-xs text-gray-500 mt-1">
+            Retrieving your prescriptions and laboratory reports.
+          </p>
+        </div>
+      ) : loadError ? (
+        <div
+          className="bg-white rounded-xl shadow-card border border-red-200 p-6 sm:p-8"
+          role="alert"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-sm font-semibold text-red-800">Failed to Load Records</h2>
+                <p className="text-xs text-red-700 mt-1">{loadError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchRecords()}
+              className="w-full sm:w-auto bg-forest hover:bg-forest-dark text-white font-medium text-xs sm:text-sm py-2.5 px-5 rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2 min-h-[44px] shrink-0"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry</span>
+            </button>
+          </div>
+        </div>
+      ) : records.length === 0 ? (
+        <div className="bg-white rounded-xl shadow-card border border-dashed border-ivory-dark p-8 sm:p-12 text-center">
+          <div className="w-12 h-12 rounded-full bg-ivory flex items-center justify-center mx-auto mb-3 text-forest">
+            <FileText className="w-6 h-6" />
+          </div>
+          <h2 className="text-sm sm:text-base font-semibold text-forest-dark">
+            No Medical Records Found
+          </h2>
+          <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto leading-relaxed">
+            {searchTerm || filterType !== 'all'
+              ? 'No records matched your current filter or search query.'
+              : 'Upload your first prescription or laboratory report to build your chronological medical history.'}
+          </p>
+          <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            <Link
+              to="/timeline/upload-prescription"
+              className="inline-flex items-center gap-2 bg-forest hover:bg-forest-dark text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-lg transition-colors shadow-sm min-h-[44px]"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Upload Prescription</span>
+            </Link>
+            <Link
+              to="/timeline/upload-lab-report"
+              className="inline-flex items-center gap-2 bg-ivory hover:bg-ivory-dark text-forest-dark text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-lg border border-ivory-dark transition-colors min-h-[44px]"
+            >
+              <FlaskConical className="w-4 h-4" />
+              <span>Upload Lab Report</span>
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="relative pl-4 sm:pl-6 space-y-4 before:content-[''] before:absolute before:left-1.5 sm:before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-ivory-dark">
+          {records.map((record) => {
+            const isPrescription = record.recordType === 'prescription';
+            const medicinesList = Array.isArray(record.medicines) ? record.medicines : [];
+            const summaryText = record.description || record.notes || '';
+
+            return (
+              <article
+                key={record._id}
+                className="relative bg-white rounded-xl shadow-card border border-ivory-dark p-4 sm:p-6 transition-shadow hover:shadow-md"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute -left-[18px] sm:-left-[22px] top-6 w-3 h-3 rounded-full ring-4 ring-ivory ${
+                    isPrescription ? 'bg-forest' : 'bg-sage-dark'
+                  }`}
+                />
+
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          isPrescription
+                            ? 'bg-forest/10 text-forest border border-forest/20'
+                            : 'bg-sage-light/40 text-forest-dark border border-sage/50'
+                        }`}
+                      >
+                        {isPrescription ? (
+                          <FileText className="w-3 h-3" />
+                        ) : (
+                          <FlaskConical className="w-3 h-3" />
+                        )}
+                        <span>{isPrescription ? 'Prescription' : 'Lab Report'}</span>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-gray-500">
+                        <Calendar className="w-3.5 h-3.5 text-sage-dark" />
+                        {formatRecordDate(record.recordDate)}
+                      </span>
+
+                      {record.doctorOrLabName && (
+                        <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+                          <Building2 className="w-3.5 h-3.5 text-sage-dark" />
+                          {record.doctorOrLabName}
+                        </span>
+                      )}
+
+                      {record.disease && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-forest bg-ivory px-2 py-0.5 rounded">
+                          <Stethoscope className="w-3 h-3" />
+                          {record.disease}
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 className="text-sm sm:text-base font-bold text-forest-dark break-words">
+                      <Link to={`/timeline/${record._id}`} className="hover:underline">
+                        {record.title}
+                      </Link>
+                    </h2>
+                  </div>
+
+                  {/* Card Actions */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Link
+                      to={`/timeline/${record._id}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-forest/10 hover:bg-forest/15 text-forest text-xs font-semibold transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open Record</span>
+                    </Link>
+
+                    {record.fileUrl && (
+                      <button
+                        type="button"
+                        onClick={() => handleViewFile(record)}
+                        disabled={viewingFileId === record._id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark transition-colors disabled:opacity-60"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{viewingFileId === record._id ? 'Opening...' : 'View File'}</span>
+                      </button>
+                    )}
+
+                    {confirmDeleteId === record._id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecord(record._id)}
+                          disabled={deletingId === record._id}
+                          className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                        >
+                          {deletingId === record._id ? 'Deleting...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(record._id)}
+                        aria-label={`Delete ${record.title}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-red-700 hover:bg-red-50 border border-red-200 text-xs font-semibold transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Medicine Details */}
+                {medicinesList.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
+                      <Pill className="w-3.5 h-3.5 text-forest" />
+                      <span>Medicines</span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {medicinesList.map((med, idx) => {
+                        const medName = typeof med === 'string' ? med : med?.name;
+                        const medMeta =
+                          typeof med === 'string'
+                            ? ''
+                            : [med?.dosage, med?.frequency, med?.duration]
+                                .filter(Boolean)
+                                .join(' · ');
+
+                        return (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ivory-light border border-ivory-dark text-xs text-forest-dark"
+                          >
+                            <span className="font-semibold">{medName}</span>
+                            {medMeta && <span className="text-gray-500">({medMeta})</span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Description */}
+                {summaryText && (
+                  <p className="mt-3 text-xs text-gray-600 leading-relaxed bg-ivory-light/60 rounded-lg px-3 py-2 border border-ivory-dark/60">
+                    {summaryText}
+                  </p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default MedicalTimeline;

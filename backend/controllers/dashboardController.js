@@ -1,10 +1,45 @@
+const mongoose = require('mongoose');
+const MedicalRecord = require('../models/MedicalRecord');
+
 // @desc    Get dashboard summary metrics for patient
 // @route   GET /api/dashboard/summary
 // @access  Private
 const getDashboardSummary = async (req, res) => {
   try {
-    // Member 1 provides foundational dashboard stats.
-    // As other members implement records and assessments, this cleanly aggregates data.
+    let totalPrescriptions = 0;
+    let totalLabReports = 0;
+    let activeMedicationsCount = 0;
+    let recentRecords = [];
+
+    // Aggregate Member 2 medical record metrics when MongoDB connection is active
+    if (mongoose.connection.readyState === 1) {
+      const userRecords = await MedicalRecord.find({ userId: req.user._id })
+        .sort({ recordDate: -1, createdAt: -1 })
+        .select('recordType title recordDate doctorOrLabName disease fileUrl fileName medicines')
+        .lean();
+
+      const uniqueMedicines = new Set();
+      for (const record of userRecords) {
+        if (record.recordType === 'prescription') {
+          totalPrescriptions += 1;
+        } else if (record.recordType === 'lab_report') {
+          totalLabReports += 1;
+        }
+
+        if (Array.isArray(record.medicines)) {
+          for (const med of record.medicines) {
+            const medName = typeof med === 'string' ? med.trim() : med?.name?.trim();
+            if (medName) {
+              uniqueMedicines.add(medName.toLowerCase());
+            }
+          }
+        }
+      }
+
+      activeMedicationsCount = uniqueMedicines.size;
+      recentRecords = userRecords.slice(0, 5);
+    }
+
     const summaryData = {
       user: {
         id: req.user._id,
@@ -17,9 +52,9 @@ const getDashboardSummary = async (req, res) => {
         chronicConditions: Array.isArray(req.user.chronicConditions) ? req.user.chronicConditions : []
       },
       stats: {
-        totalPrescriptions: 0,
-        totalLabReports: 0,
-        activeMedicationsCount: 0,
+        totalPrescriptions,
+        totalLabReports,
+        activeMedicationsCount,
         drugInteractionsDetected: 0
       },
       latestAssessment: null,
@@ -28,7 +63,7 @@ const getDashboardSummary = async (req, res) => {
         message: 'No disease risk assessment has been generated yet.'
       },
       riskTrend: [],
-      recentRecords: [],
+      recentRecords,
       healthRoadmapSummary: [],
       roadmapStatus: {
         available: false,

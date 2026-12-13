@@ -55,3 +55,7 @@ ml-service/models/*.pkl
 *.sw?
 .DS_Store
 Thumbs.db
+
+# Uploaded medical documents
+backend/uploads/*
+!backend/uploads/.gitkeep
