@@ -1,5 +1,21 @@
 import api from './api';
 
+export const parseBlobErrorMessage = async (err, fallbackMessage) => {
+  const data = err?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const text = await data.text();
+      const parsed = JSON.parse(text);
+      if (parsed?.message) {
+        return parsed.message;
+      }
+    } catch {
+      // Non-JSON blob response; fall through to fallback
+    }
+  }
+  return err?.response?.data?.message || fallbackMessage;
+};
+
 export const recordService = {
   getRecords: async ({ type = 'all', sort = 'desc', search = '' } = {}) => {
     const params = { type, sort };

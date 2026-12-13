@@ -38,7 +38,8 @@ Managed by: **Member 2**
   "description": "String (Optional, Report description or clinical notes, max 2000 chars)",
   "fileName": "String (Original document filename, max 255 chars)",
   "fileUrl": "String (Secure document storage reference, e.g. /api/records/:id/file)",
-  "storageKey": "String (Internal randomized filename stored outside public web root)",
+  "storageKey": "String (Internal local fallback filename when GridFS is unavailable)",
+  "gridFsFileId": "ObjectId (Internal MongoDB GridFS file reference in medicalRecords bucket)",
   "fileMimeType": "String (Enum: ['application/pdf', 'image/jpeg', 'image/png'])",
   "fileSizeBytes": "Number (Max 10485760 bytes / 10 MB)",
   "medicines": [

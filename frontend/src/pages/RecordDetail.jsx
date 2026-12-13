@@ -13,7 +13,7 @@ import {
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
-import { recordService } from '../services/recordService';
+import { recordService, parseBlobErrorMessage } from '../services/recordService';
 
 const formatRecordDate = (dateValue) => {
   if (!dateValue) return 'Date unavailable';
@@ -100,7 +100,8 @@ const RecordDetail = () => {
       });
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setFileError(err.response?.data?.message || 'Unable to retrieve attached document.');
+      const message = await parseBlobErrorMessage(err, 'Unable to retrieve attached document.');
+      setFileError(message);
     } finally {
       setIsOpeningFile(false);
     }
@@ -338,14 +339,31 @@ const RecordDetail = () => {
           </div>
         )}
 
-        {previewUrl && isImage && (
-          <div className="pt-2">
-            <h2 className="text-xs font-semibold text-forest-dark mb-2">Document Preview</h2>
-            <img
-              src={previewUrl}
-              alt={record.title}
-              className="max-h-96 rounded-lg border border-ivory-dark object-contain bg-ivory-light"
-            />
+        {previewUrl && (
+          <div className="pt-2 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold text-forest-dark">Document Preview</h2>
+              <a
+                href={previewUrl}
+                download={record.fileName || 'medical-document'}
+                className="text-xs font-semibold text-forest hover:underline"
+              >
+                Download {record.fileName || 'File'}
+              </a>
+            </div>
+            {isImage ? (
+              <img
+                src={previewUrl}
+                alt={record.title}
+                className="max-h-96 rounded-lg border border-ivory-dark object-contain bg-ivory-light"
+              />
+            ) : (
+              <iframe
+                src={previewUrl}
+                title={record.title}
+                className="w-full h-96 rounded-lg border border-ivory-dark bg-ivory-light"
+              />
+            )}
           </div>
         )}
       </div>

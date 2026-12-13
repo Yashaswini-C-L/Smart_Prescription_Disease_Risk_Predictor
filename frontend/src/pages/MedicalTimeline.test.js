@@ -13,7 +13,18 @@ jest.mock('../services/recordService', () => ({
     uploadRecord: jest.fn(),
     deleteRecord: jest.fn(),
     fetchRecordFileBlob: jest.fn()
-  }
+  },
+  parseBlobErrorMessage: jest.fn(async (err, fallback) => {
+    if (err?.response?.data instanceof Blob) {
+      try {
+        const parsed = JSON.parse(await err.response.data.text());
+        if (parsed?.message) return parsed.message;
+      } catch {
+        // ignore
+      }
+    }
+    return err?.response?.data?.message || fallback;
+  })
 }));
 
 const sampleRecords = [

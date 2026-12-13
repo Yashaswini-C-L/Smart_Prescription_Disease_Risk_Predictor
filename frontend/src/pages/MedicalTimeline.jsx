@@ -18,7 +18,7 @@ import {
   X,
   ExternalLink
 } from 'lucide-react';
-import { recordService } from '../services/recordService';
+import { recordService, parseBlobErrorMessage } from '../services/recordService';
 
 const formatRecordDate = (dateValue) => {
   if (!dateValue) return 'Date unavailable';
@@ -134,12 +134,21 @@ const MedicalTimeline = () => {
     try {
       const blob = await recordService.fetchRecordFileBlob(record._id);
       const blobUrl = URL.createObjectURL(blob);
-      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      const popup = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      if (!popup) {
+        const anchor = document.createElement('a');
+        anchor.href = blobUrl;
+        anchor.download = record.fileName || 'medical-document';
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
+      }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     } catch (err) {
+      const message = await parseBlobErrorMessage(err, 'Unable to open attached document');
       setActionStatus({
         type: 'error',
-        text: err.response?.data?.message || 'Unable to open attached document'
+        text: message
       });
     } finally {
       setViewingFileId(null);

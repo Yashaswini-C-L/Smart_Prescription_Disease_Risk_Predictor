@@ -7,6 +7,11 @@ const {
   validateFileMagicBytes,
   safeUnlinkUpload
 } = require('../middleware/uploadMiddleware');
+const {
+  saveFileToGridFS,
+  openGridFSFileStream,
+  deleteFileFromGridFS
+} = require('../services/fileStorageService');
 
 const OBJECT_ID_HEX_REGEX = /^[a-fA-F0-9]{24}$/;
 const ALLOWED_RECORD_TYPES = new Set(['prescription', 'lab_report']);
@@ -24,6 +29,7 @@ const sanitizeRecordResponse = (recordDoc) => {
   if (!recordDoc) return null;
   const plain = typeof recordDoc.toObject === 'function' ? recordDoc.toObject() : { ...recordDoc };
   delete plain.storageKey;
+  delete plain.gridFsFileId;
   delete plain.__v;
   return plain;
 };
@@ -191,6 +197,7 @@ const validateRecordInput = (body = {}) => {
 // @access  Private
 const createRecord = async (req, res) => {
   const uploadedFile = req.file || null;
+  let storedGridFsId = null;
 
   try {
     const validation = validateRecordInput(req.body);
@@ -219,11 +226,26 @@ const createRecord = async (req, res) => {
         });
       }
 
-      storageKey = uploadedFile.filename;
       fileName = path.basename(uploadedFile.originalname || uploadedFile.filename).slice(0, 255);
       fileMimeType = uploadedFile.mimetype;
       fileSizeBytes = Number(uploadedFile.size) || 0;
       fileUrl = `/api/records/${recordId.toString()}/file`;
+
+      // Persist file in MongoDB GridFS when DB is connected; fallback to local disk otherwise
+      storedGridFsId = await saveFileToGridFS(uploadedFile.path, {
+        filename: fileName,
+        contentType: fileMimeType,
+        metadata: {
+          recordId: recordId.toString(),
+          userId: req.user._id.toString()
+        }
+      });
+
+      if (storedGridFsId) {
+        await safeUnlinkUpload(uploadedFile.filename);
+      } else {
+        storageKey = uploadedFile.filename;
+      }
     }
 
     const record = await MedicalRecord.create({
@@ -238,6 +260,7 @@ const createRecord = async (req, res) => {
       fileName,
       fileUrl,
       storageKey,
+      gridFsFileId: storedGridFsId,
       fileMimeType,
       fileSizeBytes,
       medicines: validation.data.medicines
@@ -251,6 +274,9 @@ const createRecord = async (req, res) => {
   } catch (error) {
     if (uploadedFile) {
       await safeUnlinkUpload(uploadedFile.filename);
+    }
+    if (storedGridFsId) {
+      await deleteFileFromGridFS(storedGridFsId);
     }
     logSafeRecordError('Create record failure', error);
     res.status(500).json({
@@ -364,31 +390,59 @@ const getRecordFile = async (req, res) => {
     }
 
     const record = await MedicalRecord.findOne({ _id: id, userId: req.user._id })
-      .select('+storageKey')
+      .select('+storageKey +gridFsFileId')
       .lean();
 
-    if (!record || !record.storageKey) {
+    if (!record || (!record.gridFsFileId && !record.storageKey)) {
       return res.status(404).json({
         success: false,
         message: 'Medical record file not found'
       });
     }
 
-    const storedName = path.basename(record.storageKey);
-    const resolvedPath = path.resolve(UPLOADS_DIR, storedName);
-    if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
-      return res.status(404).json({
-        success: false,
-        message: 'Uploaded file is no longer available'
-      });
+    const safeDownloadName = (record.fileName || 'medical-document').replace(/["\r\n]/g, '_');
+    const setDocumentHeaders = () => {
+      if (record.fileMimeType) {
+        res.setHeader('Content-Type', record.fileMimeType);
+      }
+      res.setHeader('Content-Disposition', `inline; filename="${safeDownloadName}"`);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    };
+
+    // 1. Prefer GridFS stream when file was stored in MongoDB
+    if (record.gridFsFileId) {
+      const gridStream = await openGridFSFileStream(record.gridFsFileId);
+      if (gridStream) {
+        setDocumentHeaders();
+        gridStream.on('error', (streamErr) => {
+          logSafeRecordError('GridFS stream failure', streamErr);
+          if (!res.headersSent) {
+            res.status(500).json({
+              success: false,
+              message: 'Server error streaming medical record file'
+            });
+          } else {
+            res.end();
+          }
+        });
+        return gridStream.pipe(res);
+      }
     }
 
-    const safeDownloadName = (record.fileName || storedName).replace(/["\r\n]/g, '_');
-    if (record.fileMimeType) {
-      res.setHeader('Content-Type', record.fileMimeType);
+    // 2. Fallback to local uploads directory for local-disk records
+    if (record.storageKey) {
+      const storedName = path.basename(record.storageKey);
+      const resolvedPath = path.resolve(UPLOADS_DIR, storedName);
+      if (resolvedPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolvedPath)) {
+        setDocumentHeaders();
+        return res.sendFile(resolvedPath);
+      }
     }
-    res.setHeader('Content-Disposition', `inline; filename="${safeDownloadName}"`);
-    res.sendFile(resolvedPath);
+
+    return res.status(404).json({
+      success: false,
+      message: 'Uploaded file is no longer available on this server. Please re-upload the document.'
+    });
   } catch (error) {
     logSafeRecordError('Get record file failure', error);
     res.status(500).json({
@@ -414,7 +468,7 @@ const deleteRecord = async (req, res) => {
     const deleted = await MedicalRecord.findOneAndDelete({
       _id: id,
       userId: req.user._id
-    }).select('+storageKey');
+    }).select('+storageKey +gridFsFileId');
 
     if (!deleted) {
       return res.status(404).json({
@@ -423,6 +477,9 @@ const deleteRecord = async (req, res) => {
       });
     }
 
+    if (deleted.gridFsFileId) {
+      await deleteFileFromGridFS(deleted.gridFsFileId);
+    }
     if (deleted.storageKey) {
       await safeUnlinkUpload(deleted.storageKey);
     }

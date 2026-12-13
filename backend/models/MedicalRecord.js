@@ -92,6 +92,11 @@ const medicalRecordSchema = new mongoose.Schema(
       default: '',
       select: false
     },
+    gridFsFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      select: false
+    },
     fileMimeType: {
       type: String,
       enum: {
