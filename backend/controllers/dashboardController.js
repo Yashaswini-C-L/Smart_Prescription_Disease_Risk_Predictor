@@ -1,20 +1,45 @@
-// @desc    Get dashboard summary metrics for patient
+// @desc    Get dashboard summary metrics for resolved patient profile
 // @route   GET /api/dashboard/summary
 // @access  Private
 const getDashboardSummary = async (req, res) => {
   try {
-    // Member 1 provides foundational dashboard stats.
-    // As other members implement records and assessments, this cleanly aggregates data.
+    const owner = req.user;
+    const patientProfile = req.patientProfile;
+
+    if (!owner?._id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfile?._id) {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
+    // Account-owner details stay separate from the resolved PatientProfile clinical summary.
+    // Unimplemented modules return honest unavailable/empty values without fabricated risk or clinical metrics.
     const summaryData = {
       user: {
-        id: req.user._id,
-        name: req.user.name,
-        email: req.user.email,
-        age: req.user.age ?? null,
-        gender: req.user.gender || null,
-        bloodGroup: req.user.bloodGroup || null,
-        allergies: Array.isArray(req.user.allergies) ? req.user.allergies : [],
-        chronicConditions: Array.isArray(req.user.chronicConditions) ? req.user.chronicConditions : []
+        id: owner._id,
+        name: owner.name,
+        email: owner.email
+      },
+      patient: {
+        _id: patientProfile._id,
+        name: patientProfile.name,
+        relationship: patientProfile.relationship,
+        age: patientProfile.age ?? null,
+        dateOfBirth: patientProfile.dateOfBirth || null,
+        gender: patientProfile.gender || null,
+        bloodGroup: patientProfile.bloodGroup || null,
+        allergies: Array.isArray(patientProfile.allergies) ? patientProfile.allergies : [],
+        chronicConditions: Array.isArray(patientProfile.chronicConditions)
+          ? patientProfile.chronicConditions
+          : []
       },
       stats: {
         totalPrescriptions: 0,

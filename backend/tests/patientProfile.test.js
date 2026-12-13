@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const PatientProfile = require('../models/PatientProfile');
 const User = require('../models/User');
 const {
+  parseCliArgs,
   buildSelfProfilePayload,
   migrateUsersToPatientProfiles
 } = require('../scripts/migrateUsersToPatientProfiles');
@@ -360,6 +361,75 @@ describe('Users -> Self PatientProfile Migration Script', () => {
       User.find = originalUserFind;
       PatientProfile.findOne = originalFindOne;
       PatientProfile.updateOne = originalUpdateOne;
+      PatientProfile.create = originalCreate;
+    }
+  });
+
+  it('parses --user-id safely, rejects invalid ObjectIds without querying DB, and targets only the specified User', async () => {
+    const originalUserFind = User.find;
+    const originalFindOne = PatientProfile.findOne;
+    const originalCreate = PatientProfile.create;
+
+    // 1. CLI argument parsing & validation
+    assert.deepStrictEqual(parseCliArgs([]), { apply: false, userId: null });
+    assert.deepStrictEqual(parseCliArgs(['--user-id', '673cf9010000000000000011']), {
+      apply: false,
+      userId: '673cf9010000000000000011'
+    });
+    assert.deepStrictEqual(parseCliArgs(['--user-id=673cf9010000000000000011', '--apply']), {
+      apply: true,
+      userId: '673cf9010000000000000011'
+    });
+    assert.throws(() => parseCliArgs(['--user-id']), /Missing value/);
+    assert.throws(() => parseCliArgs(['--user-id', '--apply']), /Missing value/);
+    assert.throws(() => parseCliArgs(['--user-id', 'not-an-object-id']), /Invalid --user-id/);
+
+    // 2. Programmatic invalid userId must throw before calling User.find (never fall back to all users)
+    let userFindCalled = false;
+    User.find = () => {
+      userFindCalled = true;
+      return { select: () => ({ lean: async () => [] }) };
+    };
+
+    try {
+      await assert.rejects(
+        () => migrateUsersToPatientProfiles({ apply: false, userId: '12345' }),
+        /Invalid userId/
+      );
+      assert.strictEqual(userFindCalled, false);
+
+      // 3. Valid userId queries strictly { _id: targetId } in DRY_RUN
+      const observedQueries = [];
+      let createCalled = false;
+      User.find = (query) => {
+        observedQueries.push(query);
+        return {
+          select: () => ({
+            lean: async () => [sampleUser]
+          })
+        };
+      };
+      PatientProfile.findOne = () => ({
+        select: () => ({
+          lean: async () => null
+        })
+      });
+      PatientProfile.create = async () => {
+        createCalled = true;
+      };
+
+      const targetId = String(sampleUser._id);
+      const summary = await migrateUsersToPatientProfiles({ apply: false, userId: targetId });
+      assert.strictEqual(summary.mode, 'DRY_RUN');
+      assert.strictEqual(summary.scope, 'SINGLE_USER');
+      assert.strictEqual(summary.targetUserId, targetId);
+      assert.strictEqual(summary.totalUsers, 1);
+      assert.strictEqual(summary.migrated, 1);
+      assert.strictEqual(createCalled, false);
+      assert.deepStrictEqual(observedQueries, [{ _id: targetId }]);
+    } finally {
+      User.find = originalUserFind;
+      PatientProfile.findOne = originalFindOne;
       PatientProfile.create = originalCreate;
     }
   });

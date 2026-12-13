@@ -1,6 +1,8 @@
 # API Contracts: Smart Prescription & Disease Risk Predictor
 
-This document outlines the standard REST API contracts across all four modules to ensure smooth collaboration among the team members.
+This document outlines the standard REST API contracts across all four modules, including the **canonical Patient Context architecture** for owner-managed family health management.
+
+> **Status Legend:** Endpoints marked **Implemented** reflect live backend behavior in this repository. Sections marked **Proposed (Member 2 / 3 / 4 / Phase B)** define required integration contracts for upcoming work and must not be treated as already implemented.
 
 ---
 
@@ -23,19 +25,57 @@ This document outlines the standard REST API contracts across all four modules t
 ```json
 {
   "success": false,
-  "message": "Error description here",
-  "errors": []
+  "message": "Error description here"
 }
 ```
 
 ---
 
-## 2. Module 1: Authentication & Patient Profile (Member 1)
-- Owner: **Member 1** (`member-1-auth-dashboard`)
+## 2. Canonical Application-Wide Patient Context Contract
 
-### 2.1 Register User
+### 2.1 Core Ownership Model
+- **`User` (`accountOwnerId`)**: Authentication credentials, account lifecycle (`isActive`, `tokenVersion`), profile limit counter (`activePatientCount`), and account-level settings. Derived **exclusively** from the verified JWT (`req.user._id`).
+- **`PatientProfile` (`patientProfileId`)**: Individual clinical profile (`self`, `spouse`, `son`, `daughter`, `parent`, `sibling`, `other`) owned by a `User` (`accountOwnerId`).
+- **Frontend Source of Truth**: `PatientContext` (`selectedPatientProfileId` persisted in `localStorage` and validated against `GET /api/patients`).
+
+### 2.2 Transport Rules for `patientProfileId`
+Do **not** introduce a custom patient-context HTTP header (such as `X-Patient-Profile-Id`). Communicate `patientProfileId` explicitly per endpoint contract:
+
+| Endpoint Category | `patientProfileId` Transport | Example |
+| :--- | :--- | :--- |
+| **Account-level operations** (`/api/auth/*`) | **Omitted** (uses authenticated JWT `User`) | `PATCH /api/auth/archive-account`, `DELETE /api/auth/account` |
+| **Shared reference lookups** (medicine catalog, general drug-interaction reference rules) | **Omitted** (non-patient reference data) | `GET /api/medicines?search=...` *(Proposed)* |
+| **Direct PatientProfile resource endpoints** (`/api/patients/:id*`) | `:id` **URL path parameter** | `PUT /api/patients/:id`, `PATCH /api/patients/:id/archive` |
+| **Patient-specific `GET` endpoints & exports/PDF reports** | `?patientProfileId=<id>` **query parameter** | `GET /api/records?patientProfileId=<id>` *(Proposed)* |
+| **Patient-specific `POST` create/check endpoints** | `patientProfileId` in **request body** (or multipart form field) | `POST /api/records`, `POST /api/risk-assessments` *(Proposed)* |
+| **Patient-specific `PUT` / `PATCH` sub-resource endpoints** | `patientProfileId` in body where appropriate, or derived & ownership-verified from the persisted resource | `PUT /api/records/:id` *(Proposed)* |
+
+### 2.3 Mandatory Backend Ownership Validation
+Every patient-specific endpoint must enforce the following validation chain after `protect` middleware:
+1. Extract `accountOwnerId` strictly from `req.user._id` (never trust `accountOwnerId` in request body/query).
+2. Validate `patientProfileId` as a strict 24-character hexadecimal MongoDB ObjectId (`/^[a-fA-F0-9]{24}$/`).
+3. Query `PatientProfile.findOne({ _id: patientProfileId, accountOwnerId, isActive: true })`.
+   - Archived profiles (`isActive: false`) must be rejected on normal clinical reads, writes, predictions, and report generation.
+4. Scope all downstream clinical database queries and writes to both `{ accountOwnerId, patientProfileId }`.
+5. Never return data from `req.user` (`User`) as clinical patient data when a family member `PatientProfile` is targeted.
+
+### 2.4 Standard Patient Context Errors
+| Condition | HTTP Status | Standard Response |
+| :--- | :--- | :--- |
+| Missing `patientProfileId` (on endpoints requiring it) | `400 Bad Request` | `{ "success": false, "message": "patientProfileId is required" }` |
+| Malformed `patientProfileId` (not 24-char hex ObjectId) | `400 Bad Request` | `{ "success": false, "message": "Invalid patient profile ID" }` |
+| Missing, unowned (cross-owner), or archived `PatientProfile` (`isActive: false`) | `404 Not Found` | `{ "success": false, "message": "Patient profile not found" }` |
+| Unauthenticated, expired, version-mismatched JWT, or archived `User` account | `401 Unauthorized` | `{ "success": false, "message": "Not authorized..." }` |
+
+---
+
+## 3. Module 1: Authentication, Account Lifecycle & Family Management (Member 1 — Implemented)
+- Owner: **Member 1** (`family-health-management`)
+
+### 3.1 Register User (`Implemented`, Account-Level)
 - **Method**: `POST`
 - **Endpoint**: `/api/auth/register`
+- **Behavior**: Creates a `User` (`activePatientCount: 1`, `isActive: true`, `tokenVersion: 0`) and one active default `self` `PatientProfile` atomically.
 - **Request Body**:
   ```json
   {
@@ -60,94 +100,44 @@ This document outlines the standard REST API contracts across all four modules t
   }
   ```
 
-### 2.2 Login User
+### 3.2 Login User (`Implemented`, Account-Level)
 - **Method**: `POST`
 - **Endpoint**: `/api/auth/login`
-- **Request Body**:
-  ```json
-  {
-    "email": "john@example.com",
-    "password": "SecurePassword123"
-  }
-  ```
-- **Response** (`200 OK`):
-  ```json
-  {
-    "success": true,
-    "message": "Login successful",
-    "data": {
-      "user": {
-        "id": "673cf901...",
-        "name": "John Doe",
-        "email": "john@example.com"
-      },
-      "token": "jwt_token_string"
-    }
-  }
-  ```
+- **Request Body**: `{ "email": "john@example.com", "password": "SecurePassword123" }`
+- **Response** (`200 OK`): `{ "success": true, "message": "Login successful", "data": { "user": { "id": "673cf901...", "name": "John Doe", "email": "john@example.com", "age": null, "gender": "other", "bloodGroup": null }, "token": "jwt_token_string" } }`
+- **Archived Account** (`403 Forbidden`, only after valid password): `{ "success": false, "message": "Account is archived. Please reactivate your account to continue." }`
 
-### 2.3 Get Current User Profile
-- **Method**: `GET`
-- **Endpoint**: `/api/auth/profile`
+### 3.3 Get / Update Owner Profile (`Implemented`, Account-Level + Self Sync)
+- **Methods & Endpoints**: `GET /api/auth/profile`, `PUT /api/auth/profile`
 - **Headers**: `Authorization: Bearer <token>`
-- **Response** (`200 OK`):
-  ```json
-  {
-    "success": true,
-    "data": {
-      "user": {
-        "id": "673cf901...",
-        "name": "John Doe",
-        "email": "john@example.com",
-        "age": 45,
-        "gender": "male",
-        "bloodGroup": "O+",
-        "contactNumber": "+1234567890",
-        "address": "123 Health Ave",
-        "allergies": ["Penicillin"],
-        "chronicConditions": ["Hypertension"]
-      }
-    }
-  }
-  ```
+- **Behavior**: Retrieves or updates the authenticated owner's `User` document and synchronizes editable health fields to the owner's active `self` `PatientProfile`.
+- **Note**: For editing non-`self` family profiles (and PatientContext-scoped editing), use `/api/patients/:id`.
 
-### 2.4 Update Patient Profile
-- **Method**: `PUT`
-- **Endpoint**: `/api/auth/profile`
-- **Headers**: `Authorization: Bearer <token>`
-- **Request Body**:
-  ```json
-  {
-    "name": "John Doe",
-    "age": 46,
-    "gender": "male",
-    "bloodGroup": "O+",
-    "contactNumber": "+1234567890",
-    "address": "123 Health Ave",
-    "allergies": ["Penicillin"],
-    "chronicConditions": ["Hypertension"]
-  }
-  ```
-- **Response** (`200 OK`):
-  ```json
-  {
-    "success": true,
-    "message": "Profile updated successfully",
-    "data": { "user": { ... } }
-  }
-  ```
+### 3.4 Account Archive, Self-Reactivation & Permanent Deletion (`Implemented`, Account-Level)
+- `PATCH /api/auth/archive-account` (`Private`): Body `{ "currentPassword": "..." }`. Sets `User.isActive = false`, increments `tokenVersion`, immediately rejects active JWTs, and preserves all `PatientProfile` records.
+- `POST /api/auth/reactivate-account` (`Public`, strictly rate-limited): Body `{ "email": "...", "password": "..." }`. Restores `User.isActive = true` without resetting `tokenVersion` and returns `{ "success": true, "message": "Account reactivated successfully", "data": { "user": { ... }, "token": "..." } }`.
+- `DELETE /api/auth/account` (`Private`, requires active MongoDB transaction): Body `{ "currentPassword": "...", "confirmation": "DELETE" }`. Permanently deletes all owned `PatientProfile` documents (active and archived) and the `User` document. Returns `503` if transactions are unavailable.
 
-### 2.5 Get Dashboard Summary
+### 3.5 Family PatientProfile Management (`Implemented`, Patient-Scoped)
+All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId` exclusively from JWT:
+- `POST /api/patients` (`201 Created`): Creates an active non-`self` `PatientProfile` (max `15` active profiles per owner). Returns `{ "success": true, "message": "Patient profile created successfully", "data": { "patient": { ... } } }`.
+- `GET /api/patients` (`200 OK`): Returns owner's active profiles (`isActive: true`, `self` first): `{ "success": true, "data": { "patients": [ ... ] } }`.
+- `GET /api/patients/archived` (`200 OK`): Returns owner's archived profiles (`isActive: false`): `{ "success": true, "data": { "patients": [ ... ] } }`.
+- `GET /api/patients/:id` (`200 OK`): Returns a single active owned profile, or `404` `'Patient profile not found'`.
+- `PUT /api/patients/:id` (`200 OK`): Updates an active owned profile (cannot change `self` relationship or assign `self`; syncs `self` edits to `User`).
+- `PATCH /api/patients/:id/archive` (`200 OK`): Soft-archives a non-`self` active profile (`isActive: false`) and decrements `activePatientCount`. Rejects `self` with `400`.
+- `PATCH /api/patients/:id/restore` (`200 OK`): Atomically reserves an active slot (`< 15`) and restores an archived non-`self` profile (`isActive: true`).
+
+### 3.6 Get Dashboard Summary (`Implemented Baseline` + `Phase B Target`)
 - **Method**: `GET`
-- **Endpoint**: `/api/dashboard/summary`
+- **Current Implemented Endpoint**: `/api/dashboard/summary`
 - **Headers**: `Authorization: Bearer <token>` (Rate-limited & JWT-protected)
-- **Current Unavailable-Data Behavior**:
-  - `user` returns the authenticated patient's actual profile summary from MongoDB (password excluded).
+- **Current Implemented Behavior**:
+  - Reads `req.user` (`User`) only (no `patientProfileId` parameter yet).
   - `stats` fields (`totalPrescriptions`, `totalLabReports`, `activeMedicationsCount`, `drugInteractionsDetected`) default to `0` and `recentRecords` is `[]` until Members 2 and 3 integrate their modules.
   - `latestAssessment` is `null`, `riskTrend` is `[]`, and `assessmentStatus.available` is `false` until Member 4's ML prediction module generates a validated assessment.
   - `healthRoadmapSummary` is `[]` and `roadmapStatus.available` is `false` until a personalized monitoring roadmap is generated.
-  - Note: Previously drafted top-level keys (`totalPrescriptions`, `totalLabReports`, `latestRiskAssessment`, `activeWarningsCount`) are not used; the implementation nests counts under `stats` and uses `latestAssessment` and `stats.drugInteractionsDetected`.
-- **Response** (`200 OK`):
+- **Current Implemented Response** (`200 OK`):
   ```json
   {
     "success": true,
@@ -183,17 +173,23 @@ This document outlines the standard REST API contracts across all four modules t
     }
   }
   ```
+- **Proposed Update (Phase B — Not Yet Implemented)**:
+  - Update endpoint to accept `GET /api/dashboard/summary?patientProfileId=<id>` (defaulting to the owner's active `self` profile when omitted for backward compatibility).
+  - Validate `patientProfileId` against JWT `accountOwnerId` and `isActive: true` (`400` invalid ID, `404` archived/unowned/missing).
+  - Return the selected `PatientProfile` details (`patient` summary + aligned demographics, allergies, chronic conditions) and scope future KPI stats, `recentRecords`, `latestAssessment`, `riskTrend`, and `healthRoadmapSummary` exclusively to `{ accountOwnerId, patientProfileId }`.
 
 ---
 
-## 3. Module 2: Medical Record Management (Member 2)
-- Target Branch: `member-2-records`
+## 4. Module 2: Medical Records, Prescriptions & History (Member 2 — Proposed)
+- Status: **Not yet implemented** (Target Branch: `member-2-records`)
+- **Required Scoping**: Every medical record, prescription, uploaded document, and timeline entry must belong to both `accountOwnerId` (from JWT) and a validated active `patientProfileId`.
 
-### 3.1 Upload Prescription / Lab Report
+### 4.1 Upload Prescription / Lab Report (`Proposed`)
 - **Method**: `POST`
 - **Endpoint**: `/api/records`
 - **Headers**: `Authorization: Bearer <token>`, `Content-Type: multipart/form-data`
 - **Form Data**:
+  - `patientProfileId` (**Required**): Active `PatientProfile` ID owned by authenticated user
   - `file`: (binary document: PDF, JPG, PNG)
   - `recordType`: `"prescription"` | `"lab_report"`
   - `recordDate`: `"YYYY-MM-DD"`
@@ -208,7 +204,8 @@ This document outlines the standard REST API contracts across all four modules t
     "message": "Medical record uploaded successfully",
     "data": {
       "_id": "673d0a...",
-      "userId": "673cf901...",
+      "accountOwnerId": "673cf901...",
+      "patientProfileId": "673cf902...",
       "recordType": "prescription",
       "recordDate": "2026-11-20T00:00:00.000Z",
       "fileUrl": "/uploads/prescription-123.pdf"
@@ -216,10 +213,11 @@ This document outlines the standard REST API contracts across all four modules t
   }
   ```
 
-### 3.2 Get Medical Records Timeline
+### 4.2 Get Medical Records Timeline (`Proposed`)
 - **Method**: `GET`
-- **Endpoint**: `/api/records?type=all&sort=desc`
+- **Endpoint**: `/api/records?patientProfileId=<id>&type=all&sort=desc`
 - **Headers**: `Authorization: Bearer <token>`
+- **Requirements**: `patientProfileId` query parameter is required and verified against JWT `accountOwnerId` + `isActive: true`. Returns records filtered strictly by `{ accountOwnerId, patientProfileId }`.
 - **Response** (`200 OK`):
   ```json
   {
@@ -227,6 +225,8 @@ This document outlines the standard REST API contracts across all four modules t
     "data": [
       {
         "_id": "673d0a...",
+        "accountOwnerId": "673cf901...",
+        "patientProfileId": "673cf902...",
         "recordType": "prescription",
         "recordDate": "2026-11-20T00:00:00.000Z",
         "title": "Cardiology Visit",
@@ -237,10 +237,10 @@ This document outlines the standard REST API contracts across all four modules t
   }
   ```
 
-### 3.3 Delete Medical Record
-- **Method**: `DELETE`
-- **Endpoint**: `/api/records/:id`
+### 4.3 Update / Delete Medical Record (`Proposed`)
+- **Methods & Endpoints**: `PUT /api/records/:id`, `DELETE /api/records/:id`
 - **Headers**: `Authorization: Bearer <token>`
+- **Requirements**: Must verify the record exists under `accountOwnerId === req.user._id`, validate its `patientProfileId` ownership (and reject/check if optional `patientProfileId` in body mismatches the record's patient), and prevent cross-owner or cross-patient modification.
 - **Response** (`200 OK`):
   ```json
   {
@@ -251,24 +251,30 @@ This document outlines the standard REST API contracts across all four modules t
 
 ---
 
-## 4. Module 3: Drug-Drug Interaction Detection (Member 3)
-- Target Branch: `member-3-interactions`
+## 5. Module 3: Drug-Drug Interaction Detection (Member 3 — Proposed)
+- Status: **Not yet implemented** (Target Branch: `member-3-interactions`)
+- **Data Separation**:
+  - **Shared Reference Catalog** (no `patientProfileId` required): Medicine autocomplete/catalog (`GET /api/medicines?search=...`) and static pairwise drug-interaction rule lookups read shared clinical reference collections and must never store or mutate patient identifiers.
+  - **Patient-Specific Interaction Checks & Alerts**: Checking a patient's active regimen or saving interaction alerts must be scoped to a validated active `{ accountOwnerId, patientProfileId }`.
 
-### 4.1 Check Interactions for Medicine List
+### 5.1 Check Interactions for Selected Patient (`Proposed`)
 - **Method**: `POST`
 - **Endpoint**: `/api/interactions/check`
-- **Headers**: `Authorization: Bearer <token>` (Optional or Protected)
+- **Headers**: `Authorization: Bearer <token>` (Mandatory for patient-scoped evaluation)
 - **Request Body**:
   ```json
   {
+    "patientProfileId": "673cf902...",
     "medicines": ["Aspirin", "Warfarin", "Ibuprofen"]
   }
   ```
+- **Requirements**: Validate `patientProfileId` against JWT `accountOwnerId` and `isActive: true`. Compare requested medicines against the shared `druginteractions` reference dataset and (when persisted) associate resulting alerts/logs with `{ accountOwnerId, patientProfileId }`, incorporating that patient's allergies/active prescriptions without mixing medications across family members.
 - **Response** (`200 OK`):
   ```json
   {
     "success": true,
     "data": {
+      "patientProfileId": "673cf902...",
       "hasInteractions": true,
       "totalAlerts": 1,
       "interactions": [
@@ -284,14 +290,21 @@ This document outlines the standard REST API contracts across all four modules t
   }
   ```
 
+### 5.2 Get Patient Interaction Alert History (`Proposed`)
+- **Method**: `GET`
+- **Endpoint**: `/api/interactions/alerts?patientProfileId=<id>`
+- **Headers**: `Authorization: Bearer <token>`
+- **Requirements**: Strictly scoped to validated `{ accountOwnerId, patientProfileId }`.
+
 ---
 
-## 5. Module 4 & 5 & 6: Disease Risk & Health Roadmap (Member 4 / ML Service)
-- Target Branch: `member-4-ml-roadmap`
+## 6. Module 4: Disease Risk & Health Roadmap (Member 4 / ML Service — Proposed)
+- Status: **FastAPI heuristic stub only** ([ml-service/main.py](file:///d:/Projects/Personal/Smart_Prescription_Disease_Risk_Predictor/ml-service/main.py)); Node.js `/api/risk-assessments` **not yet implemented** (Target Branch: `member-4-ml-roadmap`).
 
-### 5.1 FastAPI ML Endpoint: Predict Disease Risk
+### 6.1 FastAPI ML Endpoint: Predict Disease Risk (`Microservice Stub`)
 - **Method**: `POST`
 - **Service**: FastAPI (`http://localhost:8000/predict`)
+- **Design Boundary**: Remains a stateless ML inference service operating on sanitized clinical feature vectors provided by the Node.js gateway from the verified `PatientProfile` (never querying MongoDB directly or trusting client `userId`).
 - **Request Body**:
   ```json
   {
@@ -306,44 +319,55 @@ This document outlines the standard REST API contracts across all four modules t
     "familyHistory": true
   }
   ```
-- **Response** (`200 OK`):
-  ```json
-  {
-    "disease": "Type 2 Diabetes / Cardiovascular Risk",
-    "riskScore": 72.5,
-    "riskCategory": "High",
-    "contributingFactors": [
-      { "factor": "Fasting Blood Sugar", "impact": "High" },
-      { "factor": "BMI", "impact": "Moderate" }
-    ],
-    "suggestedLabTests": [
-      {
-        "testName": "HbA1c Glycated Hemoglobin",
-        "purpose": "Evaluate 3-month average blood sugar levels."
-      },
-      {
-        "testName": "Lipid Profile Panel",
-        "purpose": "Assess LDL, HDL, and Triglycerides."
-      }
-    ],
-    "roadmap": {
-      "threeMonth": "Repeat HbA1c test and dietary review",
-      "sixMonth": "Follow-up lipid profile and cardiovascular checkup",
-      "oneYear": "Comprehensive annual metabolic panel"
-    }
-  }
-  ```
 
-### 5.2 Node.js Gateway Endpoint: Save Assessment
+### 6.2 Node.js Gateway: Run / Save Risk Assessment (`Proposed`)
 - **Method**: `POST`
 - **Endpoint**: `/api/risk-assessments`
 - **Headers**: `Authorization: Bearer <token>`
-- **Request Body**: `{ ...assessment payload and input parameters... }`
+- **Request Body**:
+  ```json
+  {
+    "patientProfileId": "673cf902...",
+    "inputMetrics": {
+      "bmi": 28.4,
+      "systolicBp": 138,
+      "diastolicBp": 88,
+      "fastingBloodSugar": 126,
+      "cholesterol": 210,
+      "smoking": false,
+      "familyHistory": true
+    }
+  }
+  ```
+- **Requirements**: Validate `patientProfileId` (`accountOwnerId` + `isActive: true`), source authoritative patient `age`/`gender`/clinical context from `req.patientProfile`, call FastAPI `/predict`, and persist the assessment tagged with `{ accountOwnerId, patientProfileId }`.
 - **Response** (`201 Created`):
   ```json
   {
     "success": true,
     "message": "Risk assessment saved successfully",
-    "data": { "_id": "673d...", "createdAt": "2026-11-24T..." }
+    "data": {
+      "_id": "673d...",
+      "accountOwnerId": "673cf901...",
+      "patientProfileId": "673cf902...",
+      "createdAt": "2026-11-24T..."
+    }
   }
   ```
+
+### 6.3 Node.js Gateway: Get Risk Assessment & Roadmap History (`Proposed`)
+- **Method**: `GET`
+- **Endpoint**: `/api/risk-assessments?patientProfileId=<id>`
+- **Headers**: `Authorization: Bearer <token>`
+- **Requirements**: Return assessments and roadmap milestones filtered strictly by `{ accountOwnerId, patientProfileId }`.
+
+---
+
+## 7. Clinical Reports & PDF Exports (`Proposed`)
+- Status: **Not yet implemented**
+- **Endpoint Pattern**:
+  - `GET /api/reports/summary/pdf?patientProfileId=<id>` (or `POST /api/reports/export` with `{ "patientProfileId": "<id>" }`)
+- **Requirements**:
+  - Require `Authorization: Bearer <token>` and validated active `patientProfileId` (`?patientProfileId=<id>` on `GET`, body on `POST`).
+  - Populate report header demographics (name, relationship, age/DOB, gender, blood group, allergies, chronic conditions) exclusively from `req.patientProfile`, **not** from `req.user`.
+  - Aggregate medical records, drug interaction alerts, and disease risk assessments strictly by `{ accountOwnerId, patientProfileId }`.
+  - Never allow exporting another owner's or archived profile's data (`404 Patient profile not found`), unless a future audit endpoint explicitly opts into read-only archived export.

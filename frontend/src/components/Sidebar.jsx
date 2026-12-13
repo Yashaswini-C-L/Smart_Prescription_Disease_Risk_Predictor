@@ -1,7 +1,8 @@
 import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Users,
   FileText,
   AlertTriangle,
   Activity,
@@ -10,9 +11,16 @@ import {
   LogOut,
   X,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  UserCheck
 } from 'lucide-react';
 import { useAuth } from '../services/AuthContext';
+import { usePatient } from '../services/PatientContext';
+
+const formatRelationship = (relationship) => {
+  if (!relationship || typeof relationship !== 'string') return 'Other';
+  return relationship.charAt(0).toUpperCase() + relationship.slice(1).toLowerCase();
+};
 
 const Sidebar = ({
   mobileOpen = false,
@@ -21,7 +29,43 @@ const Sidebar = ({
   onToggleCollapse = () => {}
 }) => {
   const { logout, user } = useAuth();
+  const { selectedPatient, loading: patientLoading } = usePatient() || {};
   const navigate = useNavigate();
+
+  const relationshipLabel = selectedPatient?.relationship
+    ? formatRelationship(selectedPatient.relationship)
+    : null;
+
+  const renderViewingPatientCard = (onLinkClick) => (
+    <div
+      data-testid="sidebar-active-patient"
+      className="mx-3 mt-4 p-3 rounded-lg bg-forest/60 border border-sage/30 text-ivory"
+    >
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-sage flex items-center gap-1">
+          <UserCheck className="w-3 h-3" />
+          <span>Viewing Patient</span>
+        </span>
+        <Link
+          to="/family"
+          onClick={onLinkClick}
+          className="text-[11px] font-semibold text-sage-light hover:text-white underline"
+        >
+          Switch
+        </Link>
+      </div>
+      {patientLoading ? (
+        <p className="text-xs text-sage-light">Loading profile...</p>
+      ) : selectedPatient ? (
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-ivory truncate">{selectedPatient.name}</p>
+          <p className="text-[11px] text-sage truncate">{relationshipLabel}</p>
+        </div>
+      ) : (
+        <p className="text-xs text-sage-light">No active patient selected</p>
+      )}
+    </div>
+  );
 
   const handleLogout = () => {
     logout();
@@ -30,6 +74,7 @@ const Sidebar = ({
 
   const navItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { name: 'Family Management', path: '/family', icon: Users },
     { name: 'Medical Timeline', path: '/timeline', icon: FileText },
     { name: 'Drug Interaction', path: '/interactions', icon: AlertTriangle },
     { name: 'Risk Assessment', path: '/risk-assessment', icon: Activity },
@@ -78,8 +123,11 @@ const Sidebar = ({
           </button>
         </div>
 
+        {/* Active Patient Indicator (Mobile) */}
+        {renderViewingPatientCard(onCloseMobile)}
+
         {/* Mobile Navigation Links */}
-        <nav className="flex-1 px-3 py-5 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
           <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-sage/70">
             Main Navigation
           </div>
@@ -106,15 +154,18 @@ const Sidebar = ({
           })}
         </nav>
 
-        {/* Current User Card & Logout (Mobile) */}
+        {/* Current Account Owner Card & Logout (Mobile) */}
         <div className="p-4 border-t border-forest-light/30 bg-forest/30">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-sage/80 px-1 mb-1.5">
+            Account Owner
+          </p>
           <div className="flex items-center gap-3 mb-3 px-1">
             <div className="w-9 h-9 rounded-full bg-sage/20 border border-sage/40 flex items-center justify-center text-ivory text-xs font-semibold shrink-0">
               {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-ivory truncate">{user?.name || 'Patient'}</p>
-              <p className="text-[11px] text-sage truncate">{user?.email || 'patient@example.com'}</p>
+              <p className="text-xs font-medium text-ivory truncate">{user?.name || 'Owner'}</p>
+              <p className="text-[11px] text-sage truncate">{user?.email || ''}</p>
             </div>
           </div>
           <button
@@ -177,8 +228,32 @@ const Sidebar = ({
           )}
         </div>
 
+        {/* Active Patient Indicator (Desktop / Tablet) */}
+        {isCollapsed ? (
+          <div className="px-3 pt-4 flex justify-center">
+            <Link
+              to="/family"
+              className="w-10 h-10 rounded-lg bg-forest/70 border border-sage/40 flex items-center justify-center text-sage-light hover:text-white transition-colors group relative"
+              title={
+                selectedPatient
+                  ? `Viewing patient: ${selectedPatient.name} (${relationshipLabel}) — Switch`
+                  : 'Select patient in Family Management'
+              }
+              aria-label={
+                selectedPatient
+                  ? `Viewing patient: ${selectedPatient.name} (${relationshipLabel})`
+                  : 'Select active patient'
+              }
+            >
+              <UserCheck className="w-4 h-4" />
+            </Link>
+          </div>
+        ) : (
+          renderViewingPatientCard(undefined)
+        )}
+
         {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-6 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
           {!isCollapsed && (
             <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-sage/70">
               Main Navigation
@@ -251,13 +326,16 @@ const Sidebar = ({
           </div>
         ) : (
           <div className="p-4 border-t border-forest-light/30 bg-forest/30">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-sage/80 px-1 mb-1.5">
+              Account Owner
+            </p>
             <div className="flex items-center gap-3 mb-3 px-1">
               <div className="w-8 h-8 rounded-full bg-sage/20 border border-sage/40 flex items-center justify-center text-ivory text-xs font-semibold shrink-0">
                 {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-ivory truncate">{user?.name || 'Patient'}</p>
-                <p className="text-[11px] text-sage truncate">{user?.email || 'patient@example.com'}</p>
+                <p className="text-xs font-medium text-ivory truncate">{user?.name || 'Owner'}</p>
+                <p className="text-[11px] text-sage truncate">{user?.email || ''}</p>
               </div>
             </div>
             <button
