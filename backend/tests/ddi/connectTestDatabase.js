@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 mongoose.set('autoCreate', false);
 mongoose.set('autoIndex', false);
 
-async function connectTestDatabase() {
+async function connectTestDatabase({ monitorCommands = false } = {}) {
   let uri;
   try {
     uri = new URL(process.env.TEST_MONGODB_URI);
@@ -16,7 +16,8 @@ async function connectTestDatabase() {
     throw new Error('TEST_MONGODB_URI must use a loopback host and a database ending in _dev or _test, without query options.');
   }
   await mongoose.connect(process.env.TEST_MONGODB_URI, {
-    autoCreate: false, autoIndex: false, directConnection: true, serverSelectionTimeoutMS: 5000
+    autoCreate: false, autoIndex: false, directConnection: true, serverSelectionTimeoutMS: 5000,
+    monitorCommands
   });
   console.log('DDI test database:', mongoose.connection.name);
 }

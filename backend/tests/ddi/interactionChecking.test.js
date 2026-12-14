@@ -14,6 +14,12 @@ const samples = [];
 const severities = ['major', 'moderate', 'minor', 'unknown'];
 const keyFor = (first, second) => [first, second].sort().join('/');
 const rejectsWith = code => error => error.code === code;
+async function collectionNames() {
+  // The HTTP suite creates/removes its own users fixture concurrently under npm test.
+  // Its command monitor proves that endpoints write nothing, including to users.
+  return (await mongoose.connection.db.listCollections().toArray())
+    .map(c => c.name).filter(name => name !== 'users').sort();
+}
 
 before(async () => {
   await connectTestDatabase();
@@ -21,7 +27,7 @@ before(async () => {
   medicines = await Medicine.find().sort({ _id: 1 }).lean();
   assert.equal(medicines.length, 1939);
   assert.equal(await DrugInteraction.countDocuments(), 160235);
-  originalCollections = (await mongoose.connection.db.listCollections().toArray()).map(c => c.name).sort();
+  originalCollections = await collectionNames();
   for (const severity of severities) {
     const records = await DrugInteraction.find({ severity }).sort({ _id: 1 }).limit(5).lean();
     assert.equal(records.length, 5);
@@ -33,7 +39,7 @@ after(async () => {
   try {
     assert.equal(await Medicine.countDocuments(), 1939);
     assert.equal(await DrugInteraction.countDocuments(), 160235);
-    assert.deepEqual((await mongoose.connection.db.listCollections().toArray()).map(c => c.name).sort(), originalCollections);
+    assert.deepEqual(await collectionNames(), originalCollections);
   } finally {
     await mongoose.disconnect();
   }

@@ -10,6 +10,10 @@ const DISCLAIMER = 'Database coverage is limited. This is not medical advice. Co
 const NO_RECORD_MESSAGE = 'no interaction found in this database';
 const UNKNOWN_MESSAGE = 'recorded, severity not classified';
 
+function getReferenceMetadata() {
+  return { source: 'DDInter', datasetVersion: DATASET_VERSION, citation: CITATION };
+}
+
 class InteractionCheckError extends Error {
   constructor(code, message, details = {}) {
     super(message);
@@ -108,7 +112,7 @@ async function checkInteractionsByIds(medicineIds) {
     totalPairsChecked: pairs.length,
     noRecordPairCount: pairs.length - interactions.length,
     pairsChecked,
-    metadata: { source: 'DDInter', datasetVersion: DATASET_VERSION, citation: CITATION },
+    metadata: getReferenceMetadata(),
     disclaimer: DISCLAIMER
   };
 }
@@ -147,4 +151,7 @@ async function checkInteractionsByNames(inputs) {
   };
 }
 
-module.exports = { checkInteractionsByIds, checkInteractionsByNames, InteractionCheckError, MAX_MEDICINES };
+module.exports = {
+  checkInteractionsByIds, checkInteractionsByNames, InteractionCheckError,
+  MAX_MEDICINES, DISCLAIMER, getReferenceMetadata
+};
