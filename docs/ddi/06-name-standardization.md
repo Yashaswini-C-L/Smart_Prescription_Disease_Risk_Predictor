@@ -68,10 +68,10 @@ The named service functions lazily cache the list for resolution, and autocomple
 
 ## Reproduction and results
 
-Run from the repository root with the local environment variable. No credentials are stored.
+Run from the repository root with the local environment variable. No credentials are stored. Since Task 5, DDI tests require `TEST_MONGODB_URI` and refuse non-local/non-test targets; the historical output below predates that connection-helper change. The import verifier retains its existing `MONGODB_URI` convention.
 
 ```powershell
-$env:MONGODB_URI='mongodb://127.0.0.1:27183/smart_risk_ddi_dev'
+$env:TEST_MONGODB_URI='mongodb://127.0.0.1:27183/smart_risk_ddi_dev'
 npm.cmd --prefix backend run ddi:test
 $env:MONGODB_URI='mongodb://127.0.0.1:27183/smart_risk_ddi_dev'
 npm.cmd --prefix backend run ddi:verify

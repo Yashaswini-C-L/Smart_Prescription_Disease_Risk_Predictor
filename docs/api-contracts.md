@@ -379,3 +379,15 @@ The combined CommonJS backend uses one backend/package.json, config/db.js and mi
 For Member 3, the approved DDInter source provides severity values major, moderate, minor and unknown. Description and recommendation fields are unavailable in the downloaded reference data. These decisions supersede the proposed DDI example fields earlier in this document. Full service response contracts are in [DDI name standardization](ddi/06-name-standardization.md).
 
 When implemented, the patient-specific interaction-check route must use protect from middleware/authMiddleware.js followed by resolvePatientContext() from middleware/patientContextMiddleware.js. It must derive ownership from the validated request context. Shared medicine catalog lookups follow the shared-reference rules above.
+
+## DDI interaction service — Task 5, 15 December 2026
+
+Implemented as CommonJS exports in `backend/services/ddi/interactionChecking.js`; no HTTP endpoint was added. The complete request/response and error contracts, query-plan evidence and test results are in [DDI interaction checking](ddi/08-interaction-checking.md).
+
+- `checkInteractionsByIds(medicineIds)` accepts 2–20 distinct confirmed DDInter IDs, deduplicates them and checks every canonical pair (maximum 190). It returns `checkedMedicines`, severity-sorted `interactions`, four-category `summary`, `totalPairsChecked`, `noRecordPairCount`, `pairsChecked`, DDInter source/version/citation `metadata`, and `disclaimer`.
+- `checkInteractionsByNames(inputs)` uses the existing resolver and checks only exact matched items. It returns `status` (`complete`, `partial`, or `not_checked`), `requiresConfirmation`, `message`, full `resolution`, `unresolvedItems`, `check` (the ID response, or null), and `disclaimer`. Suggestions never enter the check. Partial results apply only to the matched subset.
+- Every recorded interaction includes both medicine IDs/names, `severity`, `descriptionAvailable: false`, `description: null`, and a database-status message. Unknown means **recorded, severity not classified**. Missing pairs say **no interaction found in this database** and never imply safety.
+- Fixed disclaimer: **Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice.**
+- The service is read-only, stores no patient data and creates no collections. Future HTTP integration must still apply the existing authentication/patient-context requirements above; that work is not implemented here.
+
+Local verification through `TEST_MONGODB_URI` passed 19 DDI tests, including 20 real CSV cross-checks with zero mismatches. The 190-pair query used `medicineA_1_medicineB_1` without a collection scan.
