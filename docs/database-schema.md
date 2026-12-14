@@ -8,6 +8,11 @@ Mongoose model `Medicine` resolves to the `medicines` collection. `_id` is the D
 
 Mongoose model `DrugInteraction` resolves to the `druginteractions` collection. `medicineA` and `medicineB` refer to medicine IDs and are stored in ascending canonical order. `severity` is one of `major`, `moderate`, `minor`, or `unknown`. `source` is `DDInter` and `sourceVersion` identifies the inspected CSV snapshot. A unique compound index on `(medicineA, medicineB)` prevents duplicate pairs. The CSVs contain no interaction descriptions. See [the DDI schema](ddi/04-schema.md) and [import report](ddi/05-import-report.md) for counts and provenance.
 
+
+## Member 1 schema reference
+
+The following specification accompanies the imported Member 1 backend. For the shared DDI collections, the implemented Medicines and DrugInteractions sections above take precedence over the proposed examples below. Patient-owned collections retain the ownership requirements below.
+
 # Database Schema Specification (MongoDB)
 
 This document describes the schema designs for MongoDB collections used in the application, distinguishing **account-level** collections, **shared reference** catalogs, and **patient-scoped** clinical collections.

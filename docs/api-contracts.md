@@ -371,3 +371,11 @@ All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId
   - Populate report header demographics (name, relationship, age/DOB, gender, blood group, allergies, chronic conditions) exclusively from `req.patientProfile`, **not** from `req.user`.
   - Aggregate medical records, drug interaction alerts, and disease risk assessments strictly by `{ accountOwnerId, patientProfileId }`.
   - Never allow exporting another owner's or archived profile's data (`404 Patient profile not found`), unless a future audit endpoint explicitly opts into read-only archived export.
+
+## DDI integration checkpoint — 15 December 2026
+
+The combined CommonJS backend uses one backend/package.json, config/db.js and middleware/authMiddleware.js. The DDI name service and reference data are available through the existing service and script modules. The interaction-check HTTP endpoint remains proposed.
+
+For Member 3, the approved DDInter source provides severity values major, moderate, minor and unknown. Description and recommendation fields are unavailable in the downloaded reference data. These decisions supersede the proposed DDI example fields earlier in this document. Full service response contracts are in [DDI name standardization](ddi/06-name-standardization.md).
+
+When implemented, the patient-specific interaction-check route must use protect from middleware/authMiddleware.js followed by resolvePatientContext() from middleware/patientContextMiddleware.js. It must derive ownership from the validated request context. Shared medicine catalog lookups follow the shared-reference rules above.
