@@ -1,14 +1,14 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
-const connect = require('../../config/db');
+const { connectTestDatabase } = require('./connectTestDatabase');
 const Medicine = require('../../models/Medicine');
 const { createStandardizer, normalizeInput } = require('../../services/ddi/standardization');
 let medicines;
 let service;
 let dbService;
 before(async () => {
-  await connect();
+  await connectTestDatabase();
   medicines = await Medicine.find().sort({ searchName: 1 }).lean();
   service = createStandardizer(medicines);
   dbService = createStandardizer(medicines, Medicine);
