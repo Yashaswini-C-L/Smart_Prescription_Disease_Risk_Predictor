@@ -391,3 +391,68 @@ Implemented as CommonJS exports in `backend/services/ddi/interactionChecking.js`
 - The service is read-only, stores no patient data and creates no collections. Future HTTP integration must still apply the existing authentication/patient-context requirements above; that work is not implemented here.
 
 Local verification through `TEST_MONGODB_URI` passed 19 DDI tests, including 20 real CSV cross-checks with zero mismatches. The 190-pair query used `medicineA_1_medicineB_1` without a collection scan.
+
+## DDI reference API — Task 6, 15 December 2026
+
+Implemented in `backend/routes/interactionRoutes.js` and `backend/controllers/interactionController.js`, **not yet mounted** in the application. These authenticated stateless reference routes implement the contract below; earlier proposed patient-specific/persisted DDI routes remain unimplemented. No patient-profile identifier is accepted or looked up here.
+
+All four endpoints use Member 1's `protect` middleware. Success follows `{ success: true, message, data }` and errors follow `{ success: false, message }`, with the task-required top-level `disclaimer` added to both. No new HTTP envelope or role model was introduced.
+
+| Method /api/interactions/... | Request example | Response data |
+| --- | --- | --- |
+| GET /medicines/search | `?q=ab&limit=1` | `{ medicines: [{ id, genericName }] }` |
+| POST /resolve | `{ "names": ["Abacavir", "Acamprosate"] }` | `{ medicines, items }`, each item matched/suggestions/not_found |
+| POST /check | `{ "medicineIds": ["DDInter1951", "DDInter20"] }` **or** `{ "names": ["Abacavir", "Acamprosate", "Panadol"] }` | `{ checked, complete, requiresConfirmation, resolution, unresolved, check }` |
+| GET /meta | No body | `{ source, datasetVersion, citation, disclaimer }` |
+
+The user approved existing **DDInter string IDs** instead of medicine ObjectIds. JWT user IDs still use Member 1's ObjectIds. POST arrays allow at most 20 supplied items; every item must be a string. Names are trimmed and limited to 100 UTF-16 code units; blank strings are ignored. Search q is required, trimmed length 2–100; limit is an integer 1–20, default 10. Extra body/search fields, wrong types, nested operators, both/neither check fields and unknown medicine IDs return 400. The existing normalized-name length bound also applies.
+
+Check returns HTTP 200 with `checked:false, complete:false, check:null` when fewer than two medicines are checkable. Names retain resolution details; unmatched inputs appear in `unresolved`. With at least two matches, only those matches are checked and `complete:false` if anything is unresolved. Suggestions are never automatically checked. Valid ID input is deduplicated; the pair check is deterministic under reversed order.
+
+Real search response for `q=ab&limit=1`:
+
+```json
+{
+  "success": true,
+  "message": "Medicine search completed",
+  "data": {
+    "medicines": [
+      {
+        "id": "DDInter1",
+        "genericName": "Abacavir"
+      }
+    ]
+  },
+  "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+}
+```
+
+Real HTTP-400 response for the rejected input `{ "names": { "$ne": "" } }`:
+
+```json
+{
+  "success": false,
+  "message": "names must be an array of strings.",
+  "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+}
+```
+
+Missing/bad credentials return 401 using Member 1's messages; unexpected failures return 500 with `Internal server error`. Every response emitted by the router or its scoped error adapter includes the fixed disclaimer above. Unknown severity remains **recorded, severity not classified**. No-record pairs say **no interaction found in this database**. Descriptions remain null with `descriptionAvailable:false`.
+
+Full response examples (including complete, partial and uncheckable results), exact field types, error cases, metadata/citation and tests are in [DDI API documentation](ddi/09-api.md). The `InteractionCheck` nested object retains the [Task 5 contract](ddi/08-interaction-checking.md). Import the [Postman collection](ddi/postman/DDI.postman_collection.json) and privately fill the blank `baseUrl` and `token` variables.
+
+Member 1's route mount instruction, in the routes area before the global 404 handler:
+
+```javascript
+app.use('/api/interactions', require('./routes/interactionRoutes'));
+```
+
+Because the current server parses JSON before routes, Member 1 must also add this scoped error adapter immediately afterward to preserve the envelope/disclaimer for upstream parser errors:
+
+```javascript
+app.use('/api/interactions', require('./routes/interactionRoutes').handleError);
+```
+
+No server/auth changes were made here. Earlier middleware that sends a response directly remains outside the router; Member 1 owns any application-wide disclaimer policy for those responses. No rate limiter or package was added.
+
+Validation passed 15 API tests spanning 108 HTTP requests, with zero endpoint write commands and unchanged collection counts. The normal full backend `npm test` passed **148 tests in 19 suites, zero failures**. All live test reads used `TEST_MONGODB_URI` against the isolated local development database. The temporary authentication fixture was cleaned up.
