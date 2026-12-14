@@ -1,9 +1,8 @@
-import Medicine from '../../models/Medicine.js';
-import { normalizeInput } from '../../shared/medicineName.js';
-export { normalizeInput };
+const Medicine = require('../../models/Medicine');
+const { normalizeInput } = require('../../shared/medicineName');
 
 // Levenshtein distance with linear memory, no language or clinical inference.
-export function distance(a, b) {
+function distance(a, b) {
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const row = [i];
@@ -18,7 +17,7 @@ const publicMedicine = ({ _id, genericName }) => ({ id: _id, genericName });
 const compare = (a, b) => a.searchName < b.searchName ? -1 : a.searchName > b.searchName ? 1 : a._id.localeCompare(b._id);
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function createStandardizer(medicines, model = null) {
+function createStandardizer(medicines, model = null) {
   const all = medicines.map(m => ({ ...m })).sort(compare);
   for (const m of all) {
     if (normalizeInput(m.genericName) !== m.searchName) throw new Error('Stored search normalization differs for ' + m._id);
@@ -99,6 +98,8 @@ async function instance() {
   }
   return cached;
 }
-export const resolveMedicine = async text => (await instance()).resolveMedicine(text);
-export const autocomplete = async (prefix, limit) => (await instance()).autocomplete(prefix, limit);
-export const resolveMany = async list => (await instance()).resolveMany(list);
+const resolveMedicine = async text => (await instance()).resolveMedicine(text);
+const autocomplete = async (prefix, limit) => (await instance()).autocomplete(prefix, limit);
+const resolveMany = async list => (await instance()).resolveMany(list);
+
+module.exports = { normalizeInput, distance, createStandardizer, resolveMedicine, autocomplete, resolveMany };

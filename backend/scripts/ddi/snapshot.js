@@ -1,17 +1,18 @@
-import { readFileSync, appendFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { parse } from 'csv-parse/sync';
-import { normalizeInput } from '../../shared/medicineName.js';
-import { normalize, idPattern } from '../../models/Medicine.js';
-import { canonicalPair, levels } from '../../models/DrugInteraction.js';
+const { readFileSync, appendFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
+const { parse } = require('csv-parse/sync');
+const { normalizeInput } = require('../../shared/medicineName');
+const { normalize, idPattern } = require('../../models/Medicine');
+const { canonicalPair, levels } = require('../../models/DrugInteraction');
 
-const data = new URL('../../../data/', import.meta.url);
+const data = new URL('../../../data/', pathToFileURL(__filename));
 const log = new URL('import-skipped.log', data);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const header = ['DDInterID_A', 'Drug_A', 'DDInterID_B', 'Drug_B', 'Level'];
 const labels = levels.map(s => s[0].toUpperCase() + s.slice(1));
 
-export function snapshot(audit = false) {
+function snapshot(audit = false) {
   const medicines = new Map(), pairs = new Map(), hashes = [];
   let total = 0, invalid = 0;
   if (audit) appendFileSync(log, JSON.stringify({ run: new Date() }) + '\n');
@@ -81,3 +82,5 @@ export function snapshot(audit = false) {
   }
   return { medicines, pairs, sourceVersion, total };
 }
+
+module.exports = { snapshot };

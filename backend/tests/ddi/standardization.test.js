@@ -1,14 +1,19 @@
-import test, { after } from 'node:test';
-import assert from 'node:assert/strict';
-import mongoose from 'mongoose';
-import { connect } from '../../config/mongodb.js';
-import Medicine from '../../models/Medicine.js';
-import { createStandardizer, normalizeInput } from '../../services/ddi/standardization.js';
-await connect();
-const medicines = await Medicine.find().sort({ searchName: 1 }).lean();
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
+const connect = require('../../config/db');
+const Medicine = require('../../models/Medicine');
+const { createStandardizer, normalizeInput } = require('../../services/ddi/standardization');
+let medicines;
+let service;
+let dbService;
+before(async () => {
+  await connect();
+  medicines = await Medicine.find().sort({ searchName: 1 }).lean();
+  service = createStandardizer(medicines);
+  dbService = createStandardizer(medicines, Medicine);
+});
 after(() => mongoose.disconnect());
-const service = createStandardizer(medicines);
-const dbService = createStandardizer(medicines, Medicine);
 test('every existing search field remains unchanged', () => {
   assert.equal(medicines.length, 1939);
   for (const m of medicines) assert.equal(normalizeInput(m.genericName), m.searchName);

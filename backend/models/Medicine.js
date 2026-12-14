@@ -1,8 +1,8 @@
-import mongoose from 'mongoose';
-import { normalizeDisplay, normalizeInput } from '../shared/medicineName.js';
+const mongoose = require('mongoose');
+const { normalizeDisplay, normalizeInput } = require('../shared/medicineName');
 
-export const idPattern = /^DDInter[0-9]+$/;
-export const normalize = normalizeDisplay;
+const idPattern = /^DDInter[0-9]+$/;
+const normalize = normalizeDisplay;
 
 const schema = new mongoose.Schema({
   _id: { type: String, match: idPattern, required: true },
@@ -14,4 +14,6 @@ schema.pre('validate', function () {
   this.searchName = this.genericName == null ? undefined : normalizeInput(this.genericName);
 });
 
-export default mongoose.model('Medicine', schema);
+schema.statics.idPattern = idPattern;
+schema.statics.normalize = normalize;
+module.exports = mongoose.model('Medicine', schema);

@@ -1,7 +1,8 @@
-import { connect, run } from '../../config/mongodb.js';
-import Medicine from '../../models/Medicine.js';
-import DrugInteraction from '../../models/DrugInteraction.js';
-import { snapshot } from './snapshot.js';
+const connect = require('../../config/db');
+const { run } = require('./run');
+const Medicine = require('../../models/Medicine');
+const DrugInteraction = require('../../models/DrugInteraction');
+const { snapshot } = require('./snapshot');
 
 async function upsert(model, documents) {
   let inserted = 0, matched = 0, modified = 0;
@@ -19,7 +20,7 @@ async function upsert(model, documents) {
   console.log(model.modelName, { inserted, matched, modified });
 }
 
-await run(async () => {
+run(async () => {
   const args = process.argv.slice(2);
   if (args.some(arg => arg !== '--dry-run')) throw new Error('Only --dry-run is supported');
   const { medicines, pairs, total, sourceVersion } = snapshot(true);

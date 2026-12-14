@@ -1,10 +1,11 @@
-import { randomInt } from 'node:crypto';
-import { connect, run } from '../../config/mongodb.js';
-import Medicine from '../../models/Medicine.js';
-import DrugInteraction from '../../models/DrugInteraction.js';
-import { snapshot } from './snapshot.js';
+const { randomInt } = require('node:crypto');
+const connect = require('../../config/db');
+const { run } = require('./run');
+const Medicine = require('../../models/Medicine');
+const DrugInteraction = require('../../models/DrugInteraction');
+const { snapshot } = require('./snapshot');
 
-await run(async () => {
+run(async () => {
   const raw = snapshot();
   await connect();
   let failures = 0;

@@ -1,9 +1,9 @@
-import mongoose from 'mongoose';
-import { idPattern } from './Medicine.js';
+const mongoose = require('mongoose');
+const { idPattern } = require('./Medicine');
 
-export const levels = ['major', 'moderate', 'minor', 'unknown'];
+const levels = ['major', 'moderate', 'minor', 'unknown'];
 
-export function canonicalPair(a, b) {
+function canonicalPair(a, b) {
   if (!idPattern.test(a) || !idPattern.test(b) || a === b) throw new Error('Invalid medicine pair');
   return a < b ? { medicineA: a, medicineB: b } : { medicineA: b, medicineB: a };
 }
@@ -23,4 +23,5 @@ schema.pre('validate', function () {
 schema.index({ medicineA: 1, medicineB: 1 }, { unique: true });
 schema.statics.canonicalPair = canonicalPair;
 
-export default mongoose.model('DrugInteraction', schema);
+schema.statics.levels = levels;
+module.exports = mongoose.model('DrugInteraction', schema);
