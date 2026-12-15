@@ -127,7 +127,7 @@ npm run build:ddi
 npm run build
 ```
 
-The Vite build includes the DDI page through the temporary entry. The CRA build currently validates Member 1's unchanged App.jsx and still contains its placeholder until the documented route replacement. Run `npm audit --json` in both directories; audit findings are documented in [13-quality-report.md](13-quality-report.md). No audit fix/force upgrade was run.
+The Vite build includes the DDI page through the temporary entry. The CRA build currently validates Member 1's unchanged App.jsx and still contains its placeholder until the documented route replacement. Run both `npm audit --omit=dev --json` and `npm audit --json` in each directory. [Task 9 close-out](14-closeout.md) separates production flags from toolchain ownership: backend production has 3 affected-package entries, full backend 5; frontend has 70 under either command because Member 1 lists CRA/testing tools as dependencies. No audit fix/force upgrade was run. Module 3 csv-parse 6.2.1 has no non-breaking fix; its proposed 7.x upgrade remains a separate decision.
 
 ## Remove only after successful integrated smoke tests
 
@@ -137,4 +137,4 @@ Local-only backend/dev/ddiLocal.js, ddiServer.js, ddiToken.js and README.md can 
 
 ## Release decisions
 
-Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. A transient first frontend-suite failure is recorded honestly in the quality report despite passing reruns. Run Firefox/Safari and assistive-technology checks before claiming broad compatibility/accessibility certification. Agree Member 2's record eligibility/ownership contract, perform Member 1's mounts, and confirm the shared import target. No new clinical feature is authorized by this document.
+Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Run Firefox/Safari and assistive-technology checks before claiming broad compatibility/accessibility certification; Firefox was unavailable in this environment. NFR-02 and NFR-07 remain Partly. Agree Member 2's record eligibility/ownership contract, perform Member 1's mounts, and confirm the shared import target. No new clinical feature is authorized by this document.

@@ -148,6 +148,8 @@ The DDI module resolves generic medicine names and compares up to 20 confirmed m
 
 Start with the [single team handoff](docs/ddi/12-handoff.md), [API contract](docs/ddi/09-api.md), [frontend guide](docs/ddi/10-frontend.md) and [final quality report](docs/ddi/13-quality-report.md). The router/page are tested in the local harness; Member 1 must mount them in the shared application. Member 2's saved-record model is absent, so saved-medicine/dashboard integration is [contract only](docs/ddi/11-integration-contract.md).
 
+The [Task 9 close-out](docs/ddi/14-closeout.md) contains the test synchronization fix, repeated-suite measurements, production-only dependency audit, branch-history secret review and browser coverage limits. NFR-02 and NFR-07 remain Partly; this module is not being declared deployment-ready by passing tests alone.
+
 ### Setup and dataset
 
 Run `npm ci` in backend/ and frontend/. Supply MONGODB_URI and the existing authentication environment privately; use backend/.env.example only as a placeholder reference. Never commit real credentials. Download the eight official DDInter CSVs as described in [license notes](docs/ddi/02-license-notes.md) and keep them unchanged in data/raw/ddinter/ (gitignored).

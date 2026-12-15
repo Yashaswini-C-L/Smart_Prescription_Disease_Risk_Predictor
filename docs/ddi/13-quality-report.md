@@ -2,6 +2,8 @@
 
 Date: 15 December 2026. Reviewed baseline commit c204537, then documentation-only changes for Task 8. No application/backend/auth/Member 1 source changes, dependency upgrades, shared database access or reference-data edits were made. The local preview authentication fixture password was regenerated in memory for UI checks; it was not saved in a file.
 
+Task 9 follow-up: [14-closeout.md](14-closeout.md) records a reproduced test-helper race and fix, full-suite before/after campaigns, production-only audits and expanded branch-history secret scanning. The Task 8 results below remain historical evidence. NFR-02 and NFR-07 remain **Partly**; production dependency findings and unavailable Firefox testing do not support upgrading either status.
+
 ## Test and build results
 
 | Check | Actual result |
@@ -108,9 +110,9 @@ The user supplied the exact wording during Task 8; no missing requirement text w
 | NFR-02: patients only access own records | Not applicable to Module 3's current reference-only endpoints | No record integration exists; future saved-record isolation is pending, not claimed passed |
 | NFR-02: secure medical-document storage | Not applicable to Module 3 | No document reads/uploads/storage |
 | NFR-02: no sensitive information through unauthorized requests | Met for tested DDI responses | 401 tests, generic errors, no-store, endpoint write/log assertions; no saved records exposed |
-| **NFR-02 overall** | **Partly** | Functional auth/validation passes; dependency vulnerabilities and inherited auth diagnostic logging require team remediation |
+| **NFR-02 overall** | **Partly** | Functional auth/validation passes; Task 9 production-only audit still reports backend critical driver entries and frontend findings. Expanded secret scan found no live credentials, but vulnerabilities and inherited auth diagnostic logging remain. See [close-out evidence](14-closeout.md). |
 | NFR-04: simple interface, consistent navigation, clear medical information, desktop/mobile | **Met** | Reused layout/navigation, explicit statuses/disclaimer, keyboard flow and three widths; no formal user study claimed |
-| NFR-07: modern browsers and responsive sizes | **Partly** | Responsive checks passed in available browser; Firefox/Safari and physical-device matrix not run |
+| NFR-07: modern browsers and responsive sizes | **Partly** | Responsive checks and Task 9 live check passed in available browser; Firefox unavailable, no second-engine/Safari or physical-device results claimed. See [close-out evidence](14-closeout.md). |
 | Acceptance criterion 5: known interactions identified using selected dataset | **Met** | Real CSV/DB comparisons across all severities; Warfarin/Acetylsalicylic acid major in UI |
 | Drug Interaction Testing: verify against known examples | **Met** | 20 CSV severity examples in backend tests, four API severity samples, five random verifier comparisons, frontend reference fixtures and live example |
 
