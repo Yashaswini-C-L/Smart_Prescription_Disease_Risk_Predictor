@@ -63,3 +63,6 @@ data/.ddi-mongo/
 **/.env
 uploads/
 **/uploads/
+frontend/dist-ddi/
+frontend/build/
+frontend/coverage/

@@ -1,0 +1,1236 @@
+{
+  "attribution": {
+    "source": "DDInter",
+    "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+    "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726",
+    "license": "CC BY-NC-SA 4.0",
+    "sourceUrl": "https://ddinter2.scbdd.com/download/",
+    "note": "Real local reference snapshot values captured for UI tests; no patient data."
+  },
+  "meta": {
+    "success": true,
+    "message": "DDInter reference metadata",
+    "data": {
+      "source": "DDInter",
+      "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+      "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726",
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "catalog": [
+    {
+      "id": "DDInter1",
+      "genericName": "Abacavir"
+    },
+    {
+      "id": "DDInter10",
+      "genericName": "Acamprosate"
+    },
+    {
+      "id": "DDInter100",
+      "genericName": "Anthrax vaccine"
+    },
+    {
+      "id": "DDInter1000",
+      "genericName": "Ivosidenib"
+    },
+    {
+      "id": "DDInter1001",
+      "genericName": "Ixabepilone"
+    },
+    {
+      "id": "DDInter1002",
+      "genericName": "Ixazomib"
+    },
+    {
+      "id": "DDInter1003",
+      "genericName": "Ixekizumab"
+    },
+    {
+      "id": "DDInter1004",
+      "genericName": "Kanamycin"
+    },
+    {
+      "id": "DDInter1005",
+      "genericName": "Kaolin"
+    },
+    {
+      "id": "DDInter1006",
+      "genericName": "Kava"
+    },
+    {
+      "id": "DDInter1007",
+      "genericName": "Ketamine"
+    },
+    {
+      "id": "DDInter1008",
+      "genericName": "Ketoconazole"
+    },
+    {
+      "id": "DDInter1009",
+      "genericName": "Ketoprofen"
+    },
+    {
+      "id": "DDInter101",
+      "genericName": "Anti-inhibitor coagulant complex"
+    },
+    {
+      "id": "DDInter1010",
+      "genericName": "Ketorolac"
+    },
+    {
+      "id": "DDInter1011",
+      "genericName": "Ketorolac (ophthalmic)"
+    },
+    {
+      "id": "DDInter1012",
+      "genericName": "Ketotifen"
+    },
+    {
+      "id": "DDInter1013",
+      "genericName": "Labetalol"
+    },
+    {
+      "id": "DDInter1014",
+      "genericName": "Lacosamide"
+    },
+    {
+      "id": "DDInter1015",
+      "genericName": "Lactic acid"
+    },
+    {
+      "id": "DDInter1016",
+      "genericName": "Lactitol"
+    }
+  ],
+  "exact": {
+    "Abacavir": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1",
+            "genericName": "Abacavir"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Abacavir",
+            "normalizedInput": "abacavir",
+            "query": "abacavir",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1",
+              "genericName": "Abacavir"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Acamprosate": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter10",
+            "genericName": "Acamprosate"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Acamprosate",
+            "normalizedInput": "acamprosate",
+            "query": "acamprosate",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter10",
+              "genericName": "Acamprosate"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Anthrax vaccine": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter100",
+            "genericName": "Anthrax vaccine"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Anthrax vaccine",
+            "normalizedInput": "anthrax vaccine",
+            "query": "anthrax vaccine",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter100",
+              "genericName": "Anthrax vaccine"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ivosidenib": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1000",
+            "genericName": "Ivosidenib"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ivosidenib",
+            "normalizedInput": "ivosidenib",
+            "query": "ivosidenib",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1000",
+              "genericName": "Ivosidenib"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ixabepilone": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1001",
+            "genericName": "Ixabepilone"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ixabepilone",
+            "normalizedInput": "ixabepilone",
+            "query": "ixabepilone",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1001",
+              "genericName": "Ixabepilone"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ixazomib": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1002",
+            "genericName": "Ixazomib"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ixazomib",
+            "normalizedInput": "ixazomib",
+            "query": "ixazomib",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1002",
+              "genericName": "Ixazomib"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ixekizumab": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1003",
+            "genericName": "Ixekizumab"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ixekizumab",
+            "normalizedInput": "ixekizumab",
+            "query": "ixekizumab",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1003",
+              "genericName": "Ixekizumab"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Kanamycin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1004",
+            "genericName": "Kanamycin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Kanamycin",
+            "normalizedInput": "kanamycin",
+            "query": "kanamycin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1004",
+              "genericName": "Kanamycin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Kaolin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1005",
+            "genericName": "Kaolin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Kaolin",
+            "normalizedInput": "kaolin",
+            "query": "kaolin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1005",
+              "genericName": "Kaolin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Kava": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1006",
+            "genericName": "Kava"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Kava",
+            "normalizedInput": "kava",
+            "query": "kava",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1006",
+              "genericName": "Kava"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketamine": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1007",
+            "genericName": "Ketamine"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketamine",
+            "normalizedInput": "ketamine",
+            "query": "ketamine",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1007",
+              "genericName": "Ketamine"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketoconazole": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1008",
+            "genericName": "Ketoconazole"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketoconazole",
+            "normalizedInput": "ketoconazole",
+            "query": "ketoconazole",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1008",
+              "genericName": "Ketoconazole"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketoprofen": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1009",
+            "genericName": "Ketoprofen"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketoprofen",
+            "normalizedInput": "ketoprofen",
+            "query": "ketoprofen",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1009",
+              "genericName": "Ketoprofen"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Anti-inhibitor coagulant complex": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter101",
+            "genericName": "Anti-inhibitor coagulant complex"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Anti-inhibitor coagulant complex",
+            "normalizedInput": "anti-inhibitor coagulant complex",
+            "query": "anti-inhibitor coagulant complex",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter101",
+              "genericName": "Anti-inhibitor coagulant complex"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketorolac": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1010",
+            "genericName": "Ketorolac"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketorolac",
+            "normalizedInput": "ketorolac",
+            "query": "ketorolac",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1010",
+              "genericName": "Ketorolac"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketorolac (ophthalmic)": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1011",
+            "genericName": "Ketorolac (ophthalmic)"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketorolac (ophthalmic)",
+            "normalizedInput": "ketorolac (ophthalmic)",
+            "query": "ketorolac (ophthalmic)",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1011",
+              "genericName": "Ketorolac (ophthalmic)"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Ketotifen": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1012",
+            "genericName": "Ketotifen"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Ketotifen",
+            "normalizedInput": "ketotifen",
+            "query": "ketotifen",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1012",
+              "genericName": "Ketotifen"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Labetalol": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1013",
+            "genericName": "Labetalol"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Labetalol",
+            "normalizedInput": "labetalol",
+            "query": "labetalol",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1013",
+              "genericName": "Labetalol"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Lacosamide": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1014",
+            "genericName": "Lacosamide"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Lacosamide",
+            "normalizedInput": "lacosamide",
+            "query": "lacosamide",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1014",
+              "genericName": "Lacosamide"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Lactic acid": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1015",
+            "genericName": "Lactic acid"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Lactic acid",
+            "normalizedInput": "lactic acid",
+            "query": "lactic acid",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1015",
+              "genericName": "Lactic acid"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Lactitol": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1016",
+            "genericName": "Lactitol"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Lactitol",
+            "normalizedInput": "lactitol",
+            "query": "lactitol",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1016",
+              "genericName": "Lactitol"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Warfarin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1951",
+            "genericName": "Warfarin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Warfarin",
+            "normalizedInput": "warfarin",
+            "query": "warfarin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1951",
+              "genericName": "Warfarin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Acetylsalicylic acid": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter20",
+            "genericName": "Acetylsalicylic acid"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Acetylsalicylic acid",
+            "normalizedInput": "acetylsalicylic acid",
+            "query": "acetylsalicylic acid",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter20",
+              "genericName": "Acetylsalicylic acid"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Simvastatin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1675",
+            "genericName": "Simvastatin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Simvastatin",
+            "normalizedInput": "simvastatin",
+            "query": "simvastatin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1675",
+              "genericName": "Simvastatin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Goserelin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter839",
+            "genericName": "Goserelin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Goserelin",
+            "normalizedInput": "goserelin",
+            "query": "goserelin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter839",
+              "genericName": "Goserelin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    },
+    "Metformin": {
+      "success": true,
+      "message": "Medicine names resolved",
+      "data": {
+        "medicines": [
+          {
+            "id": "DDInter1164",
+            "genericName": "Metformin"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Metformin",
+            "normalizedInput": "metformin",
+            "query": "metformin",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1164",
+              "genericName": "Metformin"
+            },
+            "duplicateOf": null
+          }
+        ]
+      },
+      "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+    }
+  },
+  "search": {
+    "success": true,
+    "message": "Medicine search completed",
+    "data": {
+      "medicines": [
+        {
+          "id": "DDInter1951",
+          "genericName": "Warfarin"
+        }
+      ]
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "major": {
+    "success": true,
+    "message": "Interaction check completed.",
+    "data": {
+      "checked": true,
+      "complete": true,
+      "requiresConfirmation": false,
+      "resolution": null,
+      "unresolved": [],
+      "check": {
+        "checkedMedicines": [
+          {
+            "id": "DDInter1951",
+            "genericName": "Warfarin"
+          },
+          {
+            "id": "DDInter20",
+            "genericName": "Acetylsalicylic acid"
+          }
+        ],
+        "interactions": [
+          {
+            "medicineA": {
+              "id": "DDInter1951",
+              "genericName": "Warfarin"
+            },
+            "medicineB": {
+              "id": "DDInter20",
+              "genericName": "Acetylsalicylic acid"
+            },
+            "severity": "major",
+            "descriptionAvailable": false,
+            "description": null,
+            "message": "interaction recorded in this database"
+          }
+        ],
+        "summary": {
+          "major": 1,
+          "moderate": 0,
+          "minor": 0,
+          "unknown": 0
+        },
+        "totalPairsChecked": 1,
+        "noRecordPairCount": 0,
+        "pairsChecked": [
+          {
+            "medicineA": {
+              "id": "DDInter1951",
+              "genericName": "Warfarin"
+            },
+            "medicineB": {
+              "id": "DDInter20",
+              "genericName": "Acetylsalicylic acid"
+            },
+            "status": "recorded",
+            "severity": "major",
+            "message": "interaction recorded in this database"
+          }
+        ],
+        "metadata": {
+          "source": "DDInter",
+          "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+          "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726"
+        },
+        "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+      }
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "unknown": {
+    "success": true,
+    "message": "Interaction check completed.",
+    "data": {
+      "checked": true,
+      "complete": true,
+      "requiresConfirmation": false,
+      "resolution": null,
+      "unresolved": [],
+      "check": {
+        "checkedMedicines": [
+          {
+            "id": "DDInter1675",
+            "genericName": "Simvastatin"
+          },
+          {
+            "id": "DDInter839",
+            "genericName": "Goserelin"
+          }
+        ],
+        "interactions": [
+          {
+            "medicineA": {
+              "id": "DDInter1675",
+              "genericName": "Simvastatin"
+            },
+            "medicineB": {
+              "id": "DDInter839",
+              "genericName": "Goserelin"
+            },
+            "severity": "unknown",
+            "descriptionAvailable": false,
+            "description": null,
+            "message": "recorded, severity not classified"
+          }
+        ],
+        "summary": {
+          "major": 0,
+          "moderate": 0,
+          "minor": 0,
+          "unknown": 1
+        },
+        "totalPairsChecked": 1,
+        "noRecordPairCount": 0,
+        "pairsChecked": [
+          {
+            "medicineA": {
+              "id": "DDInter1675",
+              "genericName": "Simvastatin"
+            },
+            "medicineB": {
+              "id": "DDInter839",
+              "genericName": "Goserelin"
+            },
+            "status": "recorded",
+            "severity": "unknown",
+            "message": "recorded, severity not classified"
+          }
+        ],
+        "metadata": {
+          "source": "DDInter",
+          "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+          "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726"
+        },
+        "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+      }
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "noRecord": {
+    "success": true,
+    "message": "Interaction check completed.",
+    "data": {
+      "checked": true,
+      "complete": true,
+      "requiresConfirmation": false,
+      "resolution": null,
+      "unresolved": [],
+      "check": {
+        "checkedMedicines": [
+          {
+            "id": "DDInter1",
+            "genericName": "Abacavir"
+          },
+          {
+            "id": "DDInter10",
+            "genericName": "Acamprosate"
+          }
+        ],
+        "interactions": [],
+        "summary": {
+          "major": 0,
+          "moderate": 0,
+          "minor": 0,
+          "unknown": 0
+        },
+        "totalPairsChecked": 1,
+        "noRecordPairCount": 1,
+        "pairsChecked": [
+          {
+            "medicineA": {
+              "id": "DDInter1",
+              "genericName": "Abacavir"
+            },
+            "medicineB": {
+              "id": "DDInter10",
+              "genericName": "Acamprosate"
+            },
+            "status": "no_record",
+            "severity": null,
+            "message": "no interaction found in this database"
+          }
+        ],
+        "metadata": {
+          "source": "DDInter",
+          "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+          "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726"
+        },
+        "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+      }
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "suggestions": {
+    "success": true,
+    "message": "Medicine names resolved",
+    "data": {
+      "medicines": [],
+      "items": [
+        {
+          "index": 0,
+          "input": "metformn",
+          "normalizedInput": "metformn",
+          "query": "metformn",
+          "stripped": [],
+          "status": "suggestions",
+          "candidates": [
+            {
+              "medicine": {
+                "id": "DDInter1164",
+                "genericName": "Metformin"
+              },
+              "score": 0.8888888888888888,
+              "reason": "edit_distance"
+            }
+          ],
+          "duplicateOf": null
+        }
+      ]
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "brand": {
+    "success": true,
+    "message": "Medicine names resolved",
+    "data": {
+      "medicines": [],
+      "items": [
+        {
+          "index": 0,
+          "input": "Panadol",
+          "normalizedInput": "panadol",
+          "query": "panadol",
+          "stripped": [],
+          "status": "not_found",
+          "message": "No matching generic medicine found. Enter the generic name; brand names are not supported.",
+          "duplicateOf": null
+        }
+      ]
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "dose": {
+    "success": true,
+    "message": "Medicine names resolved",
+    "data": {
+      "medicines": [
+        {
+          "id": "DDInter1164",
+          "genericName": "Metformin"
+        }
+      ],
+      "items": [
+        {
+          "index": 0,
+          "input": "metformin 500mg tablet",
+          "normalizedInput": "metformin 500mg tablet",
+          "query": "metformin",
+          "stripped": [
+            "500mg",
+            "tablet"
+          ],
+          "status": "matched",
+          "medicine": {
+            "id": "DDInter1164",
+            "genericName": "Metformin"
+          },
+          "duplicateOf": null
+        }
+      ]
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  },
+  "partial": {
+    "success": true,
+    "message": "Some inputs need confirmation. Only matched medicines were checked.",
+    "data": {
+      "checked": true,
+      "complete": false,
+      "requiresConfirmation": true,
+      "resolution": {
+        "medicines": [
+          {
+            "id": "DDInter1",
+            "genericName": "Abacavir"
+          },
+          {
+            "id": "DDInter10",
+            "genericName": "Acamprosate"
+          }
+        ],
+        "items": [
+          {
+            "index": 0,
+            "input": "Abacavir",
+            "normalizedInput": "abacavir",
+            "query": "abacavir",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter1",
+              "genericName": "Abacavir"
+            },
+            "duplicateOf": null
+          },
+          {
+            "index": 1,
+            "input": "Acamprosate",
+            "normalizedInput": "acamprosate",
+            "query": "acamprosate",
+            "stripped": [],
+            "status": "matched",
+            "medicine": {
+              "id": "DDInter10",
+              "genericName": "Acamprosate"
+            },
+            "duplicateOf": null
+          },
+          {
+            "index": 2,
+            "input": "Panadol",
+            "normalizedInput": "panadol",
+            "query": "panadol",
+            "stripped": [],
+            "status": "not_found",
+            "message": "No matching generic medicine found. Enter the generic name; brand names are not supported.",
+            "duplicateOf": null
+          }
+        ]
+      },
+      "unresolved": [
+        {
+          "index": 2,
+          "input": "Panadol",
+          "normalizedInput": "panadol",
+          "query": "panadol",
+          "stripped": [],
+          "status": "not_found",
+          "message": "No matching generic medicine found. Enter the generic name; brand names are not supported.",
+          "duplicateOf": null
+        }
+      ],
+      "check": {
+        "checkedMedicines": [
+          {
+            "id": "DDInter1",
+            "genericName": "Abacavir"
+          },
+          {
+            "id": "DDInter10",
+            "genericName": "Acamprosate"
+          }
+        ],
+        "interactions": [],
+        "summary": {
+          "major": 0,
+          "moderate": 0,
+          "minor": 0,
+          "unknown": 0
+        },
+        "totalPairsChecked": 1,
+        "noRecordPairCount": 1,
+        "pairsChecked": [
+          {
+            "medicineA": {
+              "id": "DDInter1",
+              "genericName": "Abacavir"
+            },
+            "medicineB": {
+              "id": "DDInter10",
+              "genericName": "Acamprosate"
+            },
+            "status": "no_record",
+            "severity": null,
+            "message": "no interaction found in this database"
+          }
+        ],
+        "metadata": {
+          "source": "DDInter",
+          "datasetVersion": "be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a",
+          "citation": "Tian Y, et al. DDInter 2.0: an enhanced drug interaction resource with expanded data coverage, new interaction types, and improved user interface. Nucleic Acids Research. 2025, 53(D1), D1356–D1362. https://doi.org/10.1093/nar/gkae726"
+        },
+        "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+      }
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  }
+}
