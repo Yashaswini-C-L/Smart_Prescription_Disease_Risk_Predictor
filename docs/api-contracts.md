@@ -44,7 +44,7 @@ Do **not** introduce a custom patient-context HTTP header (such as `X-Patient-Pr
 | Endpoint Category | `patientProfileId` Transport | Example |
 | :--- | :--- | :--- |
 | **Account-level operations** (`/api/auth/*`) | **Omitted** (uses authenticated JWT `User`) | `PATCH /api/auth/archive-account`, `DELETE /api/auth/account` |
-| **Shared reference lookups** (medicine catalog, general drug-interaction reference rules) | **Omitted** (non-patient reference data) | `GET /api/medicines?search=...` *(Proposed)* |
+| **Shared reference lookups** (medicine catalog, general drug-interaction reference rules) | **Omitted** (non-patient reference data) | `GET /api/interactions/medicines/search?q=...` *(Implemented; mount pending)* |
 | **Direct PatientProfile resource endpoints** (`/api/patients/:id*`) | `:id` **URL path parameter** | `PUT /api/patients/:id`, `PATCH /api/patients/:id/archive` |
 | **Patient-specific `GET` endpoints & exports/PDF reports** | `?patientProfileId=<id>` **query parameter** | `GET /api/records?patientProfileId=<id>` *(Proposed)* |
 | **Patient-specific `POST` create/check endpoints** | `patientProfileId` in **request body** (or multipart form field) | `POST /api/records`, `POST /api/risk-assessments` *(Proposed)* |
@@ -251,50 +251,11 @@ All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId
 
 ---
 
-## 5. Module 3: Drug-Drug Interaction Detection (Member 3 — Proposed)
-- Status: **Not yet implemented** (Target Branch: `member-3-interactions`)
-- **Data Separation**:
-  - **Shared Reference Catalog** (no `patientProfileId` required): Medicine autocomplete/catalog (`GET /api/medicines?search=...`) and static pairwise drug-interaction rule lookups read shared clinical reference collections and must never store or mutate patient identifiers.
-  - **Patient-Specific Interaction Checks & Alerts**: Checking a patient's active regimen or saving interaction alerts must be scoped to a validated active `{ accountOwnerId, patientProfileId }`.
+## 5. Module 3: Drug-Drug Interaction Detection (implemented; mounts pending)
 
-### 5.1 Check Interactions for Selected Patient (`Proposed`)
-- **Method**: `POST`
-- **Endpoint**: `/api/interactions/check`
-- **Headers**: `Authorization: Bearer <token>` (Mandatory for patient-scoped evaluation)
-- **Request Body**:
-  ```json
-  {
-    "patientProfileId": "673cf902...",
-    "medicines": ["Aspirin", "Warfarin", "Ibuprofen"]
-  }
-  ```
-- **Requirements**: Validate `patientProfileId` against JWT `accountOwnerId` and `isActive: true`. Compare requested medicines against the shared `druginteractions` reference dataset and (when persisted) associate resulting alerts/logs with `{ accountOwnerId, patientProfileId }`, incorporating that patient's allergies/active prescriptions without mixing medications across family members.
-- **Response** (`200 OK`):
-  ```json
-  {
-    "success": true,
-    "data": {
-      "patientProfileId": "673cf902...",
-      "hasInteractions": true,
-      "totalAlerts": 1,
-      "interactions": [
-        {
-          "drugA": "Aspirin",
-          "drugB": "Warfarin",
-          "severity": "High",
-          "description": "Increased risk of severe bleeding when taken concurrently.",
-          "recommendation": "Avoid combination or closely monitor INR levels."
-        }
-      ]
-    }
-  }
-  ```
+Branch: `member3-drug-interaction`. The four authenticated stateless reference endpoints are documented in the **DDI reference API — Task 6** section below and [09-api.md](ddi/09-api.md). Current medicine search is `/api/interactions/medicines/search`, not `/api/medicines`. `/check` accepts either `medicineIds` or `names`, never `medicines` or `patientProfileId`. DDInter IDs are strings, and severity is major/moderate/minor/unknown. No descriptions or clinical recommendations are present in the reference data.
 
-### 5.2 Get Patient Interaction Alert History (`Proposed`)
-- **Method**: `GET`
-- **Endpoint**: `/api/interactions/alerts?patientProfileId=<id>`
-- **Headers**: `Authorization: Bearer <token>`
-- **Requirements**: Strictly scoped to validated `{ accountOwnerId, patientProfileId }`.
+The earlier proposed patient-specific check example and alerts-history endpoint are superseded. There is no `/api/interactions/alerts`, result persistence, allergy assessment or saved-prescription lookup in the current code. Member 2's record model is absent. [11-integration-contract.md](ddi/11-integration-contract.md) specifies the future self-owned records/provenance and recomputed-dashboard contract; those functions/routes are not yet callable. No new endpoint or saved-medicines button was added in Task 8.
 
 ---
 
@@ -374,11 +335,11 @@ All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId
 
 ## DDI integration checkpoint — 15 December 2026
 
-The combined CommonJS backend uses one backend/package.json, config/db.js and middleware/authMiddleware.js. The DDI name service and reference data are available through the existing service and script modules. The interaction-check HTTP endpoint remains proposed.
+The combined CommonJS backend uses one backend/package.json, config/db.js and middleware/authMiddleware.js. The DDI name service and reference data are available through the existing service and script modules. The HTTP reference router is implemented (Task 6 section below) and awaits Member 1's application mount.
 
-For Member 3, the approved DDInter source provides severity values major, moderate, minor and unknown. Description and recommendation fields are unavailable in the downloaded reference data. These decisions supersede the proposed DDI example fields earlier in this document. Full service response contracts are in [DDI name standardization](ddi/06-name-standardization.md).
+For Member 3, the approved DDInter source provides severity values major, moderate, minor and unknown. Description and recommendation fields are unavailable in the downloaded reference data. The obsolete proposed DDI examples have been removed. Full name-service response contracts are in [DDI name standardization](ddi/06-name-standardization.md).
 
-When implemented, the patient-specific interaction-check route must use protect from middleware/authMiddleware.js followed by resolvePatientContext() from middleware/patientContextMiddleware.js. It must derive ownership from the validated request context. Shared medicine catalog lookups follow the shared-reference rules above.
+Current reference checks use protect without patient-profile context. Future saved-record reads must derive ownership from trusted middleware and the self-only scope in 11-integration-contract.md. Do not retrofit a client-supplied patientProfileId into the existing reference API.
 
 ## DDI interaction service — Task 5, 15 December 2026
 
@@ -394,7 +355,7 @@ Local verification through `TEST_MONGODB_URI` passed 19 DDI tests, including 20 
 
 ## DDI reference API — Task 6, 15 December 2026
 
-Implemented in `backend/routes/interactionRoutes.js` and `backend/controllers/interactionController.js`, **not yet mounted** in the application. These authenticated stateless reference routes implement the contract below; earlier proposed patient-specific/persisted DDI routes remain unimplemented. No patient-profile identifier is accepted or looked up here.
+Implemented in `backend/routes/interactionRoutes.js` and `backend/controllers/interactionController.js`, **not yet mounted** in the application. These authenticated stateless reference routes implement the contract below; earlier proposed persisted DDI routes are superseded by the stateless design. No patient-profile identifier is accepted or looked up here.
 
 All four endpoints use Member 1's `protect` middleware. Success follows `{ success: true, message, data }` and errors follow `{ success: false, message }`, with the task-required top-level `disclaimer` added to both. No new HTTP envelope or role model was introduced.
 
