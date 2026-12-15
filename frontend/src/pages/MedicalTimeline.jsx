@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   FileText,
@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   Trash2,
   Eye,
+  Download,
   Calendar,
   Building2,
   Pill,
@@ -19,6 +20,19 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { recordService, parseBlobErrorMessage } from '../services/recordService';
+
+const EXTENSION_MIME_MAP = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png'
+};
+
+const inferMimeFromFileName = (fileName = '') => {
+  const lower = String(fileName).toLowerCase();
+  const match = Object.keys(EXTENSION_MIME_MAP).find((ext) => lower.endsWith(ext));
+  return match ? EXTENSION_MIME_MAP[match] : '';
+};
 
 const formatRecordDate = (dateValue) => {
   if (!dateValue) return 'Date unavailable';
@@ -48,6 +62,10 @@ const MedicalTimeline = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [viewingFileId, setViewingFileId] = useState(null);
+  const [downloadingFileId, setDownloadingFileId] = useState(null);
+  const [expandedFileIds, setExpandedFileIds] = useState({});
+  const [filePreviews, setFilePreviews] = useState({});
+  const previewUrlsRef = useRef({});
 
   useEffect(() => {
     document.title = 'Medical Timeline & Records | Prescription AI';
@@ -93,6 +111,17 @@ const MedicalTimeline = () => {
     };
   }, [fetchRecords]);
 
+  useEffect(() => {
+    const urlsMap = previewUrlsRef.current;
+    return () => {
+      Object.values(urlsMap).forEach((url) => {
+        if (url && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      });
+    };
+  }, []);
+
   const counts = useMemo(() => {
     let prescriptions = 0;
     let labReports = 0;
@@ -110,6 +139,22 @@ const MedicalTimeline = () => {
     try {
       const res = await recordService.deleteRecord(recordId);
       if (res?.success) {
+        if (previewUrlsRef.current[recordId]) {
+          if (typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(previewUrlsRef.current[recordId]);
+          }
+          delete previewUrlsRef.current[recordId];
+        }
+        setFilePreviews((prev) => {
+          const next = { ...prev };
+          delete next[recordId];
+          return next;
+        });
+        setExpandedFileIds((prev) => {
+          const next = { ...prev };
+          delete next[recordId];
+          return next;
+        });
         setRecords((prev) => prev.filter((item) => item._id !== recordId));
         setConfirmDeleteId(null);
         setActionStatus({
@@ -127,23 +172,55 @@ const MedicalTimeline = () => {
     }
   };
 
+  const loadFilePreview = async (record) => {
+    if (filePreviews[record._id]?.url) {
+      return filePreviews[record._id];
+    }
+
+    const blob = await recordService.fetchRecordFileBlob(record._id);
+    const fileName = record.fileName || 'medical-document';
+    const inferredMime = inferMimeFromFileName(fileName);
+    const resolvedMime = (blob?.type || record.fileMimeType || inferredMime || '').toLowerCase();
+    const typedBlob =
+      blob instanceof Blob && blob.type
+        ? blob
+        : new Blob([blob], { type: resolvedMime || 'application/octet-stream' });
+
+    const blobUrl = URL.createObjectURL(typedBlob);
+    previewUrlsRef.current[record._id] = blobUrl;
+
+    const isImage =
+      resolvedMime.startsWith('image/') || /\.(jpe?g|png|gif|webp|bmp)$/i.test(fileName);
+    const isPdf = resolvedMime.includes('pdf') || /\.pdf$/i.test(fileName);
+
+    const previewData = {
+      url: blobUrl,
+      fileName,
+      mimeType: resolvedMime,
+      isImage,
+      isPdf
+    };
+
+    setFilePreviews((prev) => ({
+      ...prev,
+      [record._id]: previewData
+    }));
+
+    return previewData;
+  };
+
   const handleViewFile = async (record) => {
+    if (expandedFileIds[record._id]) {
+      setExpandedFileIds((prev) => ({ ...prev, [record._id]: false }));
+      return;
+    }
+
     setViewingFileId(record._id);
     setActionStatus({ type: '', text: '' });
 
     try {
-      const blob = await recordService.fetchRecordFileBlob(record._id);
-      const blobUrl = URL.createObjectURL(blob);
-      const popup = window.open(blobUrl, '_blank', 'noopener,noreferrer');
-      if (!popup) {
-        const anchor = document.createElement('a');
-        anchor.href = blobUrl;
-        anchor.download = record.fileName || 'medical-document';
-        document.body.appendChild(anchor);
-        anchor.click();
-        document.body.removeChild(anchor);
-      }
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      await loadFilePreview(record);
+      setExpandedFileIds((prev) => ({ ...prev, [record._id]: true }));
     } catch (err) {
       const message = await parseBlobErrorMessage(err, 'Unable to open attached document');
       setActionStatus({
@@ -152,6 +229,29 @@ const MedicalTimeline = () => {
       });
     } finally {
       setViewingFileId(null);
+    }
+  };
+
+  const handleDownloadFile = async (record) => {
+    setDownloadingFileId(record._id);
+    setActionStatus({ type: '', text: '' });
+
+    try {
+      const preview = await loadFilePreview(record);
+      const anchor = document.createElement('a');
+      anchor.href = preview.url;
+      anchor.download = preview.fileName || 'medical-document';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch (err) {
+      const message = await parseBlobErrorMessage(err, 'Unable to download attached document');
+      setActionStatus({
+        type: 'error',
+        text: message
+      });
+    } finally {
+      setDownloadingFileId(null);
     }
   };
 
@@ -370,6 +470,9 @@ const MedicalTimeline = () => {
             const isPrescription = record.recordType === 'prescription';
             const medicinesList = Array.isArray(record.medicines) ? record.medicines : [];
             const summaryText = record.description || record.notes || '';
+            const hasDocument = Boolean(record.fileUrl || record.fileName);
+            const isFileExpanded = Boolean(expandedFileIds[record._id]);
+            const filePreview = filePreviews[record._id];
 
             return (
               <article
@@ -438,16 +541,36 @@ const MedicalTimeline = () => {
                       <span>Open Record</span>
                     </Link>
 
-                    {record.fileUrl && (
-                      <button
-                        type="button"
-                        onClick={() => handleViewFile(record)}
-                        disabled={viewingFileId === record._id}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark transition-colors disabled:opacity-60"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>{viewingFileId === record._id ? 'Opening...' : 'View File'}</span>
-                      </button>
+                    {hasDocument && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleViewFile(record)}
+                          disabled={viewingFileId === record._id}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark transition-colors disabled:opacity-60"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>
+                            {viewingFileId === record._id
+                              ? 'Loading...'
+                              : isFileExpanded
+                                ? 'Hide File'
+                                : 'View File'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadFile(record)}
+                          disabled={downloadingFileId === record._id}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark transition-colors disabled:opacity-60"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {downloadingFileId === record._id ? 'Downloading...' : 'Download Document'}
+                          </span>
+                        </button>
+                      </>
                     )}
 
                     {confirmDeleteId === record._id ? (
@@ -518,6 +641,53 @@ const MedicalTimeline = () => {
                   <p className="mt-3 text-xs text-gray-600 leading-relaxed bg-ivory-light/60 rounded-lg px-3 py-2 border border-ivory-dark/60">
                     {summaryText}
                   </p>
+                )}
+
+                {/* Inline Document Viewer inside this record card (view-only, stays on timeline) */}
+                {hasDocument && isFileExpanded && filePreview && (
+                  <div
+                    className="mt-3 pt-3 border-t border-gray-100"
+                    data-testid={`inline-file-preview-${record._id}`}
+                  >
+                    <div className="rounded-xl border border-ivory-dark bg-ivory-light p-3 sm:p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-sage-dark">
+                            Document View
+                          </p>
+                          <p className="text-xs font-semibold text-forest-dark truncate">
+                            {filePreview.fileName}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedFileIds((prev) => ({ ...prev, [record._id]: false }))
+                          }
+                          aria-label={`Close view for ${record.title}`}
+                          className="p-1.5 rounded-lg text-gray-500 hover:bg-white hover:text-forest-dark border border-transparent hover:border-ivory-dark"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {filePreview.isImage ? (
+                        <div className="bg-white rounded-lg border border-ivory-dark p-2 flex justify-center">
+                          <img
+                            src={filePreview.url}
+                            alt={filePreview.fileName}
+                            className="max-h-[480px] w-auto object-contain rounded"
+                          />
+                        </div>
+                      ) : (
+                        <iframe
+                          src={filePreview.url}
+                          title={filePreview.fileName}
+                          className="w-full h-[480px] rounded-lg border border-ivory-dark bg-white"
+                        />
+                      )}
+                    </div>
+                  </div>
                 )}
               </article>
             );

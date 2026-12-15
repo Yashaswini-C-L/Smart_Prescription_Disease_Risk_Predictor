@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Upload,
@@ -7,7 +7,10 @@ import {
   Plus,
   X,
   AlertCircle,
-  ArrowLeft
+  ArrowLeft,
+  Calendar,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { recordService } from '../services/recordService';
 
@@ -29,6 +32,27 @@ const getTodayDateString = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+const parseIsoDateParts = (isoDate) => {
+  if (typeof isoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return { year: y, month: m - 1, day: d };
+  }
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth(), day: now.getDate() };
+};
+
+const formatYyyyMmDd = (year, monthIndex, day) => {
+  const mm = String(monthIndex + 1).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+};
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+const WEEKDAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
 /**
  * Shared responsive upload and manual medical information form
  * used by both UploadPrescription and UploadLabReport pages.
@@ -47,6 +71,43 @@ const RecordUploadForm = ({ recordType }) => {
 
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const parts = parseIsoDateParts(getTodayDateString());
+    return { year: parts.year, month: parts.month };
+  });
+  const calendarContainerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isCalendarOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (calendarContainerRef.current && !calendarContainerRef.current.contains(event.target)) {
+        setIsCalendarOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isCalendarOpen]);
+
+  const toggleCalendar = () => {
+    if (!isCalendarOpen) {
+      const parts = parseIsoDateParts(recordDate);
+      setCalendarMonth({ year: parts.year, month: parts.month });
+    }
+    setIsCalendarOpen((prev) => !prev);
+  };
+
+  const shiftCalendarMonth = (delta) => {
+    setCalendarMonth((prev) => {
+      const shifted = new Date(prev.year, prev.month + delta, 1);
+      return { year: shifted.getFullYear(), month: shifted.getMonth() };
+    });
+  };
+
+  const selectCalendarDay = (day) => {
+    setRecordDate(formatYyyyMmDd(calendarMonth.year, calendarMonth.month, day));
+    setIsCalendarOpen(false);
+  };
 
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0] || null;
@@ -227,18 +288,120 @@ const RecordUploadForm = ({ recordType }) => {
             />
           </div>
 
-          <div>
+          <div className="relative" ref={calendarContainerRef}>
             <label htmlFor="recordDate" className="block text-xs font-semibold text-forest-dark mb-1.5">
               {isPrescription ? 'Prescription Date *' : 'Report Date *'}
             </label>
-            <input
-              id="recordDate"
-              type="date"
-              required
-              value={recordDate}
-              onChange={(e) => setRecordDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-ivory-light border border-ivory-dark rounded-lg focus:outline-none focus:ring-2 focus:ring-forest/30 focus:border-forest"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                id="recordDate"
+                type="date"
+                required
+                value={recordDate}
+                onChange={(e) => setRecordDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-ivory-light border border-ivory-dark rounded-lg focus:outline-none focus:ring-2 focus:ring-forest/30 focus:border-forest"
+              />
+              <button
+                type="button"
+                onClick={toggleCalendar}
+                aria-label="Select date from calendar"
+                aria-expanded={isCalendarOpen}
+                className="px-3 py-2.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark border border-ivory-dark transition-colors flex items-center justify-center shrink-0"
+                title="Open calendar"
+              >
+                <Calendar className="w-4 h-4 text-forest" />
+              </button>
+            </div>
+
+            {isCalendarOpen && (
+              <div
+                role="dialog"
+                aria-label="Calendar date picker"
+                className="absolute right-0 mt-2 z-30 w-72 bg-white rounded-xl shadow-xl border border-ivory-dark p-3.5"
+              >
+                <div className="flex items-center justify-between mb-2.5">
+                  <button
+                    type="button"
+                    onClick={() => shiftCalendarMonth(-1)}
+                    aria-label="Previous month"
+                    className="p-1.5 rounded-lg hover:bg-ivory text-forest-dark"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-bold text-forest-dark">
+                    {MONTH_NAMES[calendarMonth.month]} {calendarMonth.year}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => shiftCalendarMonth(1)}
+                    aria-label="Next month"
+                    className="p-1.5 rounded-lg hover:bg-ivory text-forest-dark"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center mb-1">
+                  {WEEKDAY_LABELS.map((wd) => (
+                    <span key={wd} className="text-[10px] font-semibold text-gray-400 py-1">
+                      {wd}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center">
+                  {Array.from({
+                    length: new Date(calendarMonth.year, calendarMonth.month, 1).getDay()
+                  }).map((_, emptyIdx) => (
+                    <span key={`empty-${emptyIdx}`} />
+                  ))}
+                  {Array.from({
+                    length: new Date(calendarMonth.year, calendarMonth.month + 1, 0).getDate()
+                  }).map((_, dayIdx) => {
+                    const dayNum = dayIdx + 1;
+                    const isoStr = formatYyyyMmDd(calendarMonth.year, calendarMonth.month, dayNum);
+                    const isSelected = isoStr === recordDate;
+                    return (
+                      <button
+                        key={dayNum}
+                        type="button"
+                        onClick={() => selectCalendarDay(dayNum)}
+                        className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          isSelected
+                            ? 'bg-forest text-white font-semibold'
+                            : 'text-forest-dark hover:bg-ivory'
+                        }`}
+                      >
+                        {dayNum}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayDateString();
+                      setRecordDate(today);
+                      const parts = parseIsoDateParts(today);
+                      setCalendarMonth({ year: parts.year, month: parts.month });
+                      setIsCalendarOpen(false);
+                    }}
+                    className="text-[11px] font-semibold text-forest hover:underline"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCalendarOpen(false)}
+                    className="text-[11px] font-medium text-gray-500 hover:text-forest-dark"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

@@ -9,11 +9,36 @@ import {
   FlaskConical,
   Pill,
   Eye,
+  Download,
+  ExternalLink,
   Trash2,
   AlertCircle,
-  RefreshCw
+  RefreshCw,
+  X
 } from 'lucide-react';
 import { recordService, parseBlobErrorMessage } from '../services/recordService';
+
+const EXTENSION_MIME_MAP = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png'
+};
+
+const inferMimeFromFileName = (fileName = '') => {
+  const lower = String(fileName).toLowerCase();
+  const match = Object.keys(EXTENSION_MIME_MAP).find((ext) => lower.endsWith(ext));
+  return match ? EXTENSION_MIME_MAP[match] : '';
+};
+
+const triggerBlobDownload = (url, fileName) => {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName || 'medical-document';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+};
 
 const formatRecordDate = (dateValue) => {
   if (!dateValue) return 'Date unavailable';
@@ -34,8 +59,9 @@ const RecordDetail = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [fileError, setFileError] = useState('');
-  const [previewUrl, setPreviewUrl] = useState('');
+  const [documentPreview, setDocumentPreview] = useState(null);
   const [isOpeningFile, setIsOpeningFile] = useState(false);
+  const [isDownloadingFile, setIsDownloadingFile] = useState(false);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -80,11 +106,44 @@ const RecordDetail = () => {
 
   useEffect(() => {
     return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
+      if (documentPreview?.url && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(documentPreview.url);
       }
     };
-  }, [previewUrl]);
+  }, [documentPreview]);
+
+  const loadDocumentBlobUrl = async () => {
+    if (documentPreview?.url) {
+      return documentPreview;
+    }
+
+    const blob = await recordService.fetchRecordFileBlob(record._id);
+    const fileName = record.fileName || 'medical-document';
+    const inferredMime = inferMimeFromFileName(fileName);
+    const resolvedMime = (blob?.type || record.fileMimeType || inferredMime || '').toLowerCase();
+    const typedBlob =
+      blob instanceof Blob && blob.type
+        ? blob
+        : new Blob([blob], { type: resolvedMime || 'application/octet-stream' });
+
+    const url = URL.createObjectURL(typedBlob);
+    const isImage =
+      resolvedMime === 'image/jpeg' ||
+      resolvedMime === 'image/jpg' ||
+      resolvedMime === 'image/png' ||
+      /\.(jpe?g|png)$/i.test(fileName);
+    const isPdf = resolvedMime === 'application/pdf' || /\.pdf$/i.test(fileName);
+
+    const nextPreview = { url, fileName, mimeType: resolvedMime, isImage, isPdf };
+    setDocumentPreview((prev) => {
+      if (prev?.url && prev.url !== url && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(prev.url);
+      }
+      return nextPreview;
+    });
+
+    return nextPreview;
+  };
 
   const handleOpenDocument = async () => {
     if (!record) return;
@@ -92,18 +151,28 @@ const RecordDetail = () => {
     setFileError('');
 
     try {
-      const blob = await recordService.fetchRecordFileBlob(record._id);
-      const url = URL.createObjectURL(blob);
-      setPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return url;
-      });
-      window.open(url, '_blank', 'noopener,noreferrer');
+      await loadDocumentBlobUrl();
     } catch (err) {
       const message = await parseBlobErrorMessage(err, 'Unable to retrieve attached document.');
       setFileError(message);
     } finally {
       setIsOpeningFile(false);
+    }
+  };
+
+  const handleDownloadDocument = async () => {
+    if (!record) return;
+    setIsDownloadingFile(true);
+    setFileError('');
+
+    try {
+      const preview = await loadDocumentBlobUrl();
+      triggerBlobDownload(preview.url, preview.fileName);
+    } catch (err) {
+      const message = await parseBlobErrorMessage(err, 'Unable to download attached document.');
+      setFileError(message);
+    } finally {
+      setIsDownloadingFile(false);
     }
   };
 
@@ -175,7 +244,7 @@ const RecordDetail = () => {
   const isPrescription = record.recordType === 'prescription';
   const medicinesList = Array.isArray(record.medicines) ? record.medicines : [];
   const descriptionText = record.description || record.notes || '';
-  const isImage = record.fileMimeType === 'image/jpeg' || record.fileMimeType === 'image/png';
+  const hasDocument = Boolean(record.fileUrl || record.fileName);
 
   return (
     <div className="space-y-4 sm:space-y-6 max-w-4xl mx-auto">
@@ -190,16 +259,28 @@ const RecordDetail = () => {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
-          {record.fileUrl && (
-            <button
-              type="button"
-              onClick={handleOpenDocument}
-              disabled={isOpeningFile}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-forest hover:bg-forest-dark text-white text-xs font-medium shadow-sm min-h-[40px] disabled:opacity-60"
-            >
-              <Eye className="w-4 h-4" />
-              <span>{isOpeningFile ? 'Opening Document...' : 'View / Download Document'}</span>
-            </button>
+          {hasDocument && (
+            <>
+              <button
+                type="button"
+                onClick={handleOpenDocument}
+                disabled={isOpeningFile || isDownloadingFile}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-forest hover:bg-forest-dark text-white text-xs font-medium shadow-sm min-h-[40px] disabled:opacity-60"
+              >
+                <Eye className="w-4 h-4" />
+                <span>{isOpeningFile ? 'Loading Document...' : 'View / Download Document'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadDocument}
+                disabled={isDownloadingFile || isOpeningFile}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-ivory-dark text-forest-dark border border-ivory-dark text-xs font-semibold shadow-subtle min-h-[40px] disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                <span>{isDownloadingFile ? 'Downloading...' : 'Download'}</span>
+              </button>
+            </>
           )}
 
           {confirmDelete ? (
@@ -261,7 +342,7 @@ const RecordDetail = () => {
           <div className="p-3.5 rounded-lg bg-ivory-light border border-ivory-dark">
             <p className="text-[11px] font-medium text-gray-500 flex items-center gap-1">
               <Building2 className="w-3.5 h-3.5 text-forest" />
-              <span>{isPrescription ? 'Doctor / Clinic' : 'Laboratory'}</span>
+              <span>Doctor / Clinic</span>
             </p>
             <p className="text-xs sm:text-sm font-semibold text-forest-dark mt-1">
               {record.doctorOrLabName || 'Not specified'}
@@ -339,30 +420,60 @@ const RecordDetail = () => {
           </div>
         )}
 
-        {previewUrl && (
-          <div className="pt-2 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-forest-dark">Document Preview</h2>
-              <a
-                href={previewUrl}
-                download={record.fileName || 'medical-document'}
-                className="text-xs font-semibold text-forest hover:underline"
-              >
-                Download {record.fileName || 'File'}
-              </a>
+        {documentPreview && (
+          <div className="pt-2 space-y-3" data-testid="document-preview-section">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
+              <h2 className="text-xs sm:text-sm font-semibold text-forest-dark">
+                Document Preview — {documentPreview.fileName}
+              </h2>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => window.open(documentPreview.url, '_blank', 'noopener,noreferrer')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-forest hover:underline"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open in New Tab</span>
+                </button>
+                <a
+                  href={documentPreview.url}
+                  download={documentPreview.fileName || 'medical-document'}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-forest hover:underline"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download {documentPreview.fileName || 'File'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof URL.revokeObjectURL === 'function') {
+                      URL.revokeObjectURL(documentPreview.url);
+                    }
+                    setDocumentPreview(null);
+                  }}
+                  aria-label="Close document preview"
+                  className="p-1 rounded text-gray-500 hover:bg-ivory hover:text-forest-dark"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            {isImage ? (
+            {documentPreview.isImage ? (
               <img
-                src={previewUrl}
+                src={documentPreview.url}
                 alt={record.title}
-                className="max-h-96 rounded-lg border border-ivory-dark object-contain bg-ivory-light"
+                className="max-h-[520px] w-auto mx-auto rounded-lg border border-ivory-dark object-contain bg-ivory-light"
+              />
+            ) : documentPreview.isPdf ? (
+              <iframe
+                src={documentPreview.url}
+                title={record.title}
+                className="w-full h-[520px] rounded-lg border border-ivory-dark bg-ivory-light"
               />
             ) : (
-              <iframe
-                src={previewUrl}
-                title={record.title}
-                className="w-full h-96 rounded-lg border border-ivory-dark bg-ivory-light"
-              />
+              <div className="p-4 rounded-lg bg-ivory-light border border-ivory-dark text-center text-xs text-gray-600">
+                Preview is unavailable for this file type. Use the Download button above to save the original document.
+              </div>
             )}
           </div>
         )}

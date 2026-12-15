@@ -17,6 +17,7 @@ const renderWithRouter = (initialEntries = ['/']) =>
           <Route index element={<div>Dashboard Body</div>} />
           <Route path="profile" element={<div>Profile Body</div>} />
           <Route path="timeline" element={<div>Timeline Body</div>} />
+          <Route path="timeline/:id" element={<div>Record Detail Body</div>} />
           <Route path="interactions" element={<div>Interactions Body</div>} />
           <Route path="risk-assessment" element={<div>Risk Assessment Body</div>} />
           <Route path="roadmap" element={<div>Roadmap Body</div>} />
@@ -49,6 +50,7 @@ describe('Layout Dynamic Navbar Page Titles', () => {
   test('displays appropriate route-aware titles for reserved teammate module routes', () => {
     const cases = [
       ['/timeline', 'Medical Timeline & Records'],
+      ['/timeline/123', 'Medical Record Details'],
       ['/interactions', 'Drug-Drug Interaction Checker'],
       ['/risk-assessment', 'Disease Risk Assessment'],
       ['/roadmap', 'Health Monitoring Roadmap']
