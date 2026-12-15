@@ -30,6 +30,9 @@ const input = () => screen.getByRole('combobox', { name: 'Generic medicine name'
 async function add(name) {
   fireEvent.change(input(), { target: { value: name } });
   fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
+  // A duplicate's chip already exists. Wait for this request to finish before
+  // treating that chip as evidence of a completed addition or checking notices.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Resolving…', exact: true })).not.toBeInTheDocument());
   await screen.findByRole('button', { name: `Remove ${name}`, exact: true });
 }
 
@@ -116,6 +119,24 @@ test('duplicate IDs are not added and removal clears previous results', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Remove Warfarin' }));
   expect(screen.queryByRole('heading', { name: 'Warfarin + Acetylsalicylic acid' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check interactions' })).toBeDisabled();
+});
+
+test('duplicate addition waits for the current response even when its chip already exists', async () => {
+  render(<DrugInteractions />);
+  await add('Warfarin');
+  let release;
+  interactionService.resolve.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  let completed = false;
+  const adding = add('Warfarin').then(() => { completed = true; });
+  // Flush the existing-element lookup's zero-delay wrapper, not the held response.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  const completedBeforeResponse = completed;
+  expect(screen.getByRole('button', { name: 'Resolving…', exact: true })).toBeDisabled();
+  await act(async () => { release(fixture.exact.Warfarin); });
+  await adding;
+  expect(completedBeforeResponse).toBe(false);
+  expect(screen.getByText(/already selected/)).toBeVisible();
+  expect(within(screen.getByRole('list', { name: 'Selected medicines' })).getAllByRole('listitem')).toHaveLength(1);
 });
 
 test('20 actual catalog medicines are allowed; a 21st cannot be added until one is removed', async () => {
