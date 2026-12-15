@@ -55,3 +55,14 @@ ml-service/models/*.pkl
 *.sw?
 .DS_Store
 Thumbs.db
+
+# Module 3
+data/raw/
+data/import-skipped.log
+data/.ddi-mongo/
+**/.env
+uploads/
+**/uploads/
+frontend/dist-ddi/
+frontend/build/
+frontend/coverage/

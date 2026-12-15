@@ -1,3 +1,18 @@
+# Database schema
+
+## Medicines
+
+Mongoose model `Medicine` resolves to the `medicines` collection. `_id` is the DDInter ID. `genericName` preserves the source display name and `searchName` holds its normalized lowercase lookup form. The collection has the default unique `_id` index and a nonunique `searchName` index for name lookup and prefix autocomplete. The DDInter CSVs supply no brand names or synonyms. The full design and normalization rules are in [the DDI schema](ddi/04-schema.md) and [name standardization notes](ddi/06-name-standardization.md).
+
+## DrugInteractions
+
+Mongoose model `DrugInteraction` resolves to the `druginteractions` collection. `medicineA` and `medicineB` refer to medicine IDs and are stored in ascending canonical order. `severity` is one of `major`, `moderate`, `minor`, or `unknown`. `source` is `DDInter` and `sourceVersion` identifies the inspected CSV snapshot. A unique compound index on `(medicineA, medicineB)` prevents duplicate pairs. The CSVs contain no interaction descriptions. See [the DDI schema](ddi/04-schema.md) and [import report](ddi/05-import-report.md) for counts and provenance.
+
+
+## Member 1 schema reference
+
+The following specification accompanies the imported Member 1 backend. The DDI sections have been reconciled with the implemented models; Member 1's User/PatientProfile definitions and other members' proposed ownership contracts are retained. Member 3 stores no patient-specific interaction results.
+
 # Database Schema Specification (MongoDB)
 
 This document describes the schema designs for MongoDB collections used in the application, distinguishing **account-level** collections, **shared reference** catalogs, and **patient-scoped** clinical collections.
@@ -65,22 +80,21 @@ Represents each individual patient managed by an account owner (`self` plus up t
 
 ---
 
-## 3. Shared Reference Catalogs: `medicines` & `druginteractions` (`Proposed`)
+## 3. Shared Reference Catalogs: `medicines` & `druginteractions` (`Implemented`)
 Managed by: **Member 3** (Shared Clinical Knowledge Base — **Not patient-scoped**)
 
 These collections contain global pharmacological reference rules and must **never** carry `accountOwnerId` or `patientProfileId` fields, and must **never** be modified or deleted during patient archival or permanent account deletion.
 
-```json
-// druginteractions (shared reference rules)
-{
-  "_id": "ObjectId",
-  "drugA": "String (Required, Normalized lowercase/indexed)",
-  "drugB": "String (Required, Normalized lowercase/indexed)",
-  "severity": "String (Enum: ['Low', 'Moderate', 'High', 'Critical'])",
-  "description": "String",
-  "recommendation": "String"
-}
-```
+The authoritative implemented fields are:
+
+| Collection/model | Fields and indexes |
+| --- | --- |
+| medicines / Medicine | `_id`: required DDInter string matching `^DDInter[0-9]+$`; `genericName`: required source display string with trim/whitespace normalization; `searchName`: required shared-normalizer output. Default unique `_id` index; nonunique `{ searchName: 1 }`. |
+| druginteractions / DrugInteraction | Generated ObjectId `_id`; required string references `medicineA`, `medicineB` to Medicine; required severity enum `major`, `moderate`, `minor`, `unknown`; required source enum `DDInter`; required sourceVersion 64-character lowercase SHA-256 hash. Unique `{ medicineA: 1, medicineB: 1 }` index. |
+
+Canonical order is ascending binary lexicographic **string** order, not numeric DDInter suffix order. Self pairs are rejected. Model validation and importer use the same canonicalPair helper; direct bulk updates must preserve this invariant. Both models disable the version key and define no timestamps. Neither contains brand/synonym, patient, description or recommendation fields. API description null/descriptionAvailable false are response fields, not stored data. Medicine source identity is its DDInter ID; source/version provenance is stored on interactions.
+
+Pinned snapshot: `be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a`. Verified counts: 1939 medicines; 160235 pairs; major 26914, moderate 96675, minor 6833, unknown 29813. See [final quality evidence](ddi/13-quality-report.md).
 
 ---
 
@@ -122,32 +136,11 @@ All database reads and mutations must filter by both `accountOwnerId` and `patie
   - `{ accountOwnerId: 1, patientProfileId: 1, recordDate: -1 }`
   - `{ accountOwnerId: 1, patientProfileId: 1, recordType: 1, recordDate: -1 }`
 
-### 4.2 `patientinteractionlogs` Collection (Member 3 — `Proposed`)
-Stores patient-specific drug interaction check results and active medication alerts without modifying shared `medicines` / `druginteractions` catalogs.
-```json
-{
-  "_id": "ObjectId",
-  "accountOwnerId": "ObjectId (Ref: 'User', Required, Immutable)",
-  "patientProfileId": "ObjectId (Ref: 'PatientProfile', Required, Immutable)",
-  "checkedMedicines": ["String (Required)"],
-  "hasInteractions": "Boolean (Required)",
-  "totalAlerts": "Number (Default: 0)",
-  "alerts": [
-    {
-      "drugA": "String",
-      "drugB": "String",
-      "severity": "String (Enum: ['Low', 'Moderate', 'High', 'Critical'])",
-      "description": "String",
-      "recommendation": "String"
-    }
-  ],
-  "checkedAt": "Date (Default: now)",
-  "createdAt": "Date (Default: now)",
-  "updatedAt": "Date (Default: now)"
-}
-```
-- **Required Indexes**:
-  - `{ accountOwnerId: 1, patientProfileId: 1, checkedAt: -1 }`
+### 4.2 Member 3 checks — stateless; no patientinteractionlogs collection
+
+The earlier proposed persistence schema is superseded by the approved stateless DDI implementation. No patientinteractionlogs model, collection, saved check or alert-history endpoint exists. Do not create one during integration. Current endpoints read only the shared reference catalogs after authentication.
+
+The medicalrecords model in section 4.1 is still absent. Future saved-prescription DDI reads must follow [11-integration-contract.md](ddi/11-integration-contract.md), including verified ownership, self-only scope, provenance and explicit unavailable states. That contract creates no new collection. Dashboard results will be recomputed on demand rather than loaded from persisted interaction logs.
 
 ### 4.3 `riskassessments` Collection (Member 4 — `Proposed`)
 ```json
