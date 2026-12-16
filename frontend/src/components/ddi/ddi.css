@@ -92,3 +92,28 @@
 @media (max-width:1199px) { .ddi-workspace { grid-template-columns:1fr; } .ddi-summary { grid-template-columns:repeat(4,minmax(0,1fr)); } .ddi-summary-item { flex-direction:column; align-items:flex-start; } }
 @media (max-width:600px) { .ddi-page-heading { flex-direction:column; gap:10px; } .ddi-card { padding:18px 16px; border-radius:12px; } .ddi-disclaimer { padding:14px; } .ddi-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .ddi-summary-item { flex-direction:row; align-items:center; } .ddi-page-heading h1 { font-size:27px; } }
 @media (max-width:400px) { .ddi-search-row { flex-direction:column; } .ddi-button-outline { min-height:44px; } .ddi-summary-item { padding:9px; } .ddi-badge { font-size:10px; } }
+
+/* Prescription view and the standalone dashboard summary */
+.ddi-rx-stack,.ddi-rx { display:grid; min-width:0; gap:18px; grid-template-columns:minmax(0,1fr); }
+.ddi-rx { color:#263b36; font:14px/1.6 Inter,system-ui,sans-serif; overflow-wrap:anywhere; }
+.ddi-rx header,.ddi-rx-result li,.ddi-highest { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+.ddi-rx h2 { font-size:19px; font-weight:650; line-height:1.4; }
+.ddi-rx h3 { font-size:15px; font-weight:650; }
+.ddi-rx time,.ddi-rx h2 span,.ddi-highest,.ddi-rx>p { color:#52635c; font-size:13px; }
+.ddi-rx .ddi-button { justify-self:start; min-width:88px; }
+.ddi-rx .ddi-button:focus-visible { outline:2px solid #263b36; outline-offset:4px; }
+.ddi-rx-list { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.ddi-rx-list li { background:#f3f0e8; padding:6px 12px; border-radius:8px; max-width:100%; }
+.ddi-rx-result { border-top:1px solid #d6d9cc; padding-top:16px; }
+.ddi-rx-result ul { margin:12px 0; }
+.ddi-rx-result li { padding:12px; border-left:3px solid #a8b8a0; background:#faf8f3; margin-bottom:6px; }
+.ddi-rx-result li>div { flex:1 1 180px; min-width:0; }
+.ddi-rx .ddi-summary { margin:0; grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr)); }
+.ddi-rx .ddi-summary-item { flex-direction:row; align-items:center; padding:8px; flex-wrap:wrap; }
+.ddi-metrics { display:flex; flex-wrap:wrap; gap:12px; }
+.ddi-metrics div { flex:1 1 100px; display:flex; flex-direction:column-reverse; justify-content:flex-end; }
+.ddi-metrics dt { font-size:13px; color:#52635c; }
+.ddi-metrics dd { font-size:28px; font-weight:650; line-height:1.25; }
+.ddi-demo { background:#263b36; color:white; padding:10px 16px; border-radius:10px; text-align:center; }
+
+.ddi-history { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:14px; }

@@ -267,6 +267,12 @@ describe('Archive Account & Self-Reactivation UI Flows', () => {
         })
     );
     api.get.mockImplementation((url) => {
+      if (url === '/interactions/summary') {
+        return Promise.resolve({
+          headers: {},
+          data: { success: true, data: { prescriptions: [] } }
+        });
+      }
       if (url === '/patients') {
         return Promise.resolve({
           data: {
@@ -367,7 +373,7 @@ describe('Archive Account & Self-Reactivation UI Flows', () => {
       expect(screen.getByText(/Welcome back, Fictional Owner/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('status')).toHaveTextContent(/Your account has been reactivated/i);
+    expect(screen.getByText(/Your account has been reactivated/i).closest('[role="status"]')).toBeInTheDocument();
     expect(localStorage.getItem('token')).toBe('fresh-reactivated-jwt');
     expect(JSON.parse(localStorage.getItem('user')).email).toBe('owner@example.com');
   });

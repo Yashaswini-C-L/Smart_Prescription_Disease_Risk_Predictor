@@ -3,9 +3,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../services/AuthContext';
 import { usePatient } from '../services/PatientContext';
 import { dashboardService } from '../services/authService';
+import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
 import {
   FileText,
-  AlertTriangle,
   Activity,
   CalendarCheck,
   Clock,
@@ -295,12 +295,6 @@ const Dashboard = () => {
       icon: Activity
     },
     {
-      title: 'Active Interactions',
-      value: summary?.stats?.drugInteractionsDetected ?? 0,
-      label: 'Medication alerts checked',
-      icon: AlertTriangle
-    },
-    {
       title: 'Disease Risk Index',
       value: hasAssessment ? `${summary.latestAssessment.riskScore}%` : 'N/A',
       label: hasAssessment
@@ -438,8 +432,7 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* KPI Cards: 1 col on mobile, 2 col on tablet, 4 col on desktop */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
         {statCards.map((card, i) => {
           const Icon = card.icon;
           return (
@@ -460,6 +453,10 @@ const Dashboard = () => {
             </div>
           );
         })}
+      </div>
+
+      <div className="ddi-page">
+        <InteractionSummaryCard />
       </div>
 
       {/* Two Column Section: Health Risk Chart & Roadmap */}

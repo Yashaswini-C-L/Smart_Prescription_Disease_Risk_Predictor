@@ -1,6 +1,30 @@
-# Drug interaction frontend — Task 7
+# Drug Interaction Check — saved prescription view
 
-Completed 15 December 2026 on `member3-drug-interaction`. Reference behavior and API shapes remain those in [08-interaction-checking.md](08-interaction-checking.md) and [09-api.md](09-api.md).
+Member 1 routes /interactions inside the protected application layout. The production build uses the shared login, PatientContext, Family Management selector, sidebar and authenticated Axios client. Configure REACT_APP_API_URL for the backend or /api with a same-origin proxy. No local preview is required.
+
+DrugInteractions.jsx displays the summary and PrescriptionCard components. InteractionSummaryCard reads the selected profile ID. If there is no selected profile, the patient is directed to Family Management. Changing profiles remounts the results, clears the page and aborts in-flight reads. The page uses summary.prescriptions for page one. Older and Newer use GET /prescriptions with page and limit for subsequent pages. Recent summary totals remain labeled while older cards are shown. Results stay in React memory. The shared 401 interceptor handles session expiry.
+
+The manual components are retained behind SHOW_MANUAL_CHECK = false. The default patient router does not expose a medicine catalog. GET /meta supplies attribution. The unavailable reference state, a request failure and an empty profile have distinct messages.
+
+Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
+
+The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
+
+## Task 11 verification — 17 December 2026
+
+- Full backend npm test passed 171/171 in 24 suites (21.34 s). During 143 HTTP requests the monitor recorded 143 fixed-path audit entries and zero writes. Counts stayed at 1,939 medicines, 160,235 pairs, 25 medical records, five profiles and three users during the request window. Temporary fixtures were removed. The local two-account tests covered foreign and archived profiles, labs, name-only matching, an unmatched brand and unavailable catalogs. The 21-prescription case reported 20 in the window, one analyzed, 19 skipped, one outside the window. Equal-date boundaries matched the cursor and page reads.
+- Frontend Jest passed 102/102 in 14 suites (52.14 s). The first run failed the legacy 20-item checker test. Restricting repeated DOM queries to the picker and exact removal label preserved the assertions and timeout. The production React build compiled successfully.
+- The real Express app and production React build ran on loopback with TEST_MONGODB_URI and transient credentials. One disposable account had two profiles. One profile had a DDInter major pair in one prescription. The other had those same names split into two prescriptions. The browser used the real login, sidebar, Family Management selection and interaction routes. No demo harness or shared database was used.
+
+| Browser | 360 px | 768 px | 1280 px |
+| --- | --- | --- | --- |
+| Chromium 149 | Pass | Pass | Pass |
+| Firefox 151 | Pass | Pass | Pass |
+
+Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. The dashboard tile remains pending.
+
+<details>
+<summary>Archived Task 7 manual checker and original testing evidence</summary>
 
 ## Existing frontend and scope
 
@@ -125,8 +149,4 @@ Tests cover debounce/cancellation and stale responses, keyboard operation, loadi
 
 The final preview build passed in **3.80 s**, transforming **2,208 modules**. It emitted HTML 0.54 kB, CSS 32.96 kB and JavaScript 359.36 kB (113.35 kB gzip). Existing tests emit React act/router future warnings; the client build emits lucide use-client directive warnings. Existing CRA dependency deprecation notices were retained rather than upgrading another member's tooling. No final test failures remain. The backend's previous 148-test result is recorded in 09-api.md; it is not counted as a newly repeated Task 7 run.
 
-## Limitations and decisions
-
-Only generic catalog names are supported; there is no brand/synonym mapping or interaction mechanism text. Fuzzy suggestions are not diagnoses or automatic selections. This remains a pairwise reference lookup, with limited database coverage, not patient-specific clinical assessment. Refresh clears the medicine list intentionally. Metadata/network failures remain explicit states. Member 1's broader layout and auth storage behavior were reused unchanged.
-
-No additional package or dataset decision is pending. Member 1 must perform the documented application-route and backend mounts. Raw data and reference collections remain unchanged. The local authentication fixture is the sole intentional database write for this preview. Task 8 is not started.
+</details>

@@ -15,7 +15,52 @@ const Medicine = require('../../models/Medicine');
 const DrugInteraction = require('../../models/DrugInteraction');
 const interactions = require('../../services/ddi/interactionChecking');
 const standardization = require('../../services/ddi/standardization');
-const router = require('../../routes/interactionRoutes');
+const patientRouter = require('../../routes/interactionRoutes');
+
+const router = patientRouter.createInteractionRouter(undefined, { manual: true });
+const { summarizeAnalyses } = require('../../services/ddi/prescriptionAnalysis');
+let otherUser, otherToken;
+const PatientProfile = require('../../models/PatientProfile');
+const MedicalRecord = require('../../models/MedicalRecord');
+let self, family, foreign, archived, empty, together, realPair;
+const fixtureOwners = [];
+
+async function createRecords() {
+  const profile = (owner, relationship, isActive = true) => PatientProfile.create({
+    accountOwnerId: owner._id, name: 'DDI test profile', relationship, isActive
+  });
+  fixtureOwners.push(testUser._id, otherUser._id);
+  self = await profile(testUser, 'self');
+  family = await profile(testUser, 'parent');
+  empty = await profile(testUser, 'sibling');
+  archived = await profile(testUser, 'other', false);
+  foreign = await profile(otherUser, 'self');
+  realPair = await DrugInteraction.findOne({ severity: 'major' }).sort({ _id: 1 }).lean();
+  const entries = [realPair.medicineA, realPair.medicineB].map(id => ({
+    name: medicines.find(m => m._id === id).genericName,
+    dosage: 'PRIVATE_MEDICINE_METADATA', frequency: 'PRIVATE_MEDICINE_METADATA', duration: 'PRIVATE_MEDICINE_METADATA'
+  }));
+  const create = (patient, items, day, recordType = 'prescription') => MedicalRecord.create({
+    accountOwnerId: patient.accountOwnerId, patientProfileId: patient._id, recordType,
+    recordDate: new Date(Date.UTC(2025, 0, day)), title: 'Local test fixture', medicines: items
+  });
+  together = await create(self, [...entries, { name: 'Panadol' }], 25);
+  for (let i = 0; i < 20; i++) await create(self, [entries[i % 2]], 1 + Math.floor(i / 2));
+  await create(self, entries, 26, 'lab_report');
+  await create(family, [entries[0]], 2);
+  await create(family, [entries[1]], 1);
+  await create(foreign, [entries[1]], 1);
+}
+
+async function removeRecords() {
+  for (const model of [MedicalRecord, PatientProfile]) {
+    await model.deleteMany({ accountOwnerId: { $in: fixtureOwners } });
+    assert.equal(await model.countDocuments({ accountOwnerId: { $in: fixtureOwners } }), 0);
+    const name = model.collection.name;
+    if (!originalCollections.includes(name) && (await mongoose.connection.db.listCollections({ name }).toArray()).length &&
+        await model.countDocuments() === 0) await model.collection.drop();
+  }
+}
 
 let server, baseUrl, token, testUser, medicines, baseline, originalCollections, logSpy;
 let monitoredClient;
@@ -83,12 +128,22 @@ before(async () => {
     algorithm: JWT_CONFIG.algorithm, issuer: JWT_CONFIG.issuer,
     subject: testUser._id.toString(), expiresIn: '5m'
   });
+  otherUser = await User.create({
+    name: 'DDI second test account', email: `ddi-api-${randomUUID()}@example.invalid`,
+    password: await bcrypt.hash(randomBytes(32).toString('hex'), 4),
+    isActive: true, tokenVersion: 0, activePatientCount: 0
+  });
+  otherToken = jwt.sign({ tokenVersion: 0 }, getJwtSecret(), {
+    algorithm: JWT_CONFIG.algorithm, issuer: JWT_CONFIG.issuer, subject: otherUser.id, expiresIn: '5m'
+  });
+  await createRecords();
   baseline = await collectionCounts();
   monitoredClient = mongoose.connection.getClient();
   monitoredClient.on('commandStarted', monitor);
   logSpy = mock.method(console, 'info', line => audit.push(JSON.parse(line)));
   const app = express();
   app.use('/api/interactions', router);
+  app.use('/patient', patientRouter);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}/api/interactions`;
@@ -105,7 +160,7 @@ after(async () => {
       for (const line of audit) {
         assert.deepEqual(Object.keys(line).sort(), ['method', 'path', 'status', 'timingMs']);
         assert.ok(['/api/interactions/medicines/search', '/api/interactions/resolve', '/api/interactions/check',
-          '/api/interactions/meta', '/api/interactions/*'].includes(line.path));
+          '/api/interactions/meta', '/api/interactions/*', '/api/interactions/summary', '/api/interactions/prescriptions'].includes(line.path));
         assert.ok(Number.isFinite(line.timingMs) && line.timingMs >= 0);
       }
       console.log('API_READ_ONLY_PROOF', JSON.stringify({ before: baseline, after: final,
@@ -114,6 +169,8 @@ after(async () => {
   } finally {
     logSpy?.mock.restore();
     monitoredClient?.off('commandStarted', monitor);
+    if (fixtureOwners.length) await removeRecords();
+    if (otherUser) await User.deleteOne({ _id: otherUser._id });
     if (testUser) {
       await User.deleteOne({ _id: testUser._id });
       // Only remove a users collection that this isolated fixture created, and only if empty.
@@ -329,4 +386,97 @@ test('unknown paths do not echo or log arbitrary medicine-like path segments', a
   const response = await request('/' + encodeURIComponent(medicines[0].genericName));
   assert.equal(response.status, 404);
   assert.equal(audit.at(-1).path, '/api/interactions/*');
+});
+
+const paths = ['/prescriptions', '/summary'];
+function patientGet(route, profile, extra = '', auth = token) {
+  const base = baseUrl.replace('/api/interactions', '/patient');
+  return request(route + '?patientProfileId=' + profile.id + extra, { base, auth });
+}
+
+test('profile reads require JWT, reject foreign/archived profiles and reject owner overrides', async () => {
+  const base = baseUrl.replace('/api/interactions', '/patient');
+  for (const path of paths) {
+    assert.equal((await patientGet(path, self, '', null)).status, 401);
+    assert.equal((await request(path, { base })).status, 400);
+    assert.equal((await patientGet(path, { id: 'invalid' })).status, 400);
+    for (const p of [foreign, archived]) {
+      const result = await patientGet(path, p);
+      assert.equal(result.status, 404);
+      assert.equal(result.json.message, 'Patient profile not found');
+    }
+    assert.equal((await patientGet(path, self, '', otherToken)).status, 404);
+    assert.equal((await patientGet(path, self, '&userId=' + otherUser.id)).status, 400);
+    assert.equal((await patientGet(path, foreign, '', otherToken)).json.data.totalPrescriptions, 1);
+    const none = (await patientGet(path, empty)).json.data;
+    assert.equal(none.analysisStatus, 'empty');
+    assert.deepEqual(none.prescriptions, []);
+  }
+  for (const route of ['/medicines/search?q=me', '/resolve', '/check']) {
+    assert.equal((await request(route, { base, method: route.startsWith('/medicines') ? 'GET' : 'POST' })).status, 404);
+  }
+});
+
+test('real records map names only, skip labs, report unrecognized brands, never pool profiles or prescriptions', async () => {
+  const result = await patientGet('/prescriptions', self);
+  assert.equal(result.status, 200);
+  const data = result.json.data;
+  assert.equal(data.totalPrescriptions, 21);
+  assert.equal(data.patientProfileId, self.id);
+  const first = data.prescriptions[0];
+  assert.equal(first.id, together.id);
+  assert.equal(first.status, 'partial');
+  assert.equal(first.interactions.length, 1);
+  assert.equal(first.interactions[0].severity, realPair.severity);
+  assert.equal(first.notChecked[0].input, 'Panadol');
+  assert.equal(first.notChecked[0].status, 'not_found');
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_MEDICINE_METADATA|"(dosage|frequency|duration)":/);
+  for (const { name } of together.medicines) assert.ok(!JSON.stringify(audit).includes(name));
+  for (const path of paths) {
+    const split = (await patientGet(path, family)).json.data;
+    assert.equal(split.patientProfileId, family.id);
+    assert.equal(split.totalPrescriptions, 2);
+    assert.deepEqual(split.prescriptions.map(p => p.medicinesInvolved[0].id), [realPair.medicineA, realPair.medicineB]);
+    for (const record of split.prescriptions) {
+      assert.equal(record.message, 'Not enough medicines to compare.');
+      assert.deepEqual(record.interactions, []);
+    }
+  }
+});
+
+test('newest first, stable same-day boundaries, 20-record summary and explicit truncation', async () => {
+  const get = async query => (await patientGet('/prescriptions', self, query)).json.data;
+  const first = await get('&page=1&limit=20');
+  const last = await get('&page=2&limit=20');
+  assert.equal(first.pagination.totalPages, 2);
+  assert.equal(first.pagination.hasMore, true);
+  assert.equal(last.pagination.hasMore, false);
+  assert.equal(last.pagination.returned, 1);
+  const cursor = await get('&cursor=' + first.pagination.nextCursor);
+  assert.deepEqual(cursor.prescriptions, last.prescriptions);
+  const expected = await MedicalRecord.find({ accountOwnerId: testUser._id, patientProfileId: self._id,
+    recordType: 'prescription' }).sort({ recordDate: -1, _id: -1 });
+  assert.deepEqual([...first.prescriptions, ...last.prescriptions].map(p => p.id), expected.map(r => r.id));
+  const summary = (await patientGet('/summary', self)).json.data;
+  assert.equal(summary.totalPrescriptions, 21);
+  assert.equal(summary.boundedToLatest, 20);
+  assert.equal(summary.truncated, true);
+  assert.equal(summary.prescriptionsAnalyzed, 1);
+  assert.equal(summary.prescriptionsNotChecked, 19);
+  for (const [key, value] of Object.entries(summarizeAnalyses(first.prescriptions))) assert.deepEqual(summary[key], value);
+  for (const q of ['&limit=21', '&page=0', '&page=1.5', '&cursor=bad', '&limit=1&limit=2']) {
+    assert.equal((await patientGet('/prescriptions', self, q)).status, 400);
+  }
+});
+
+test('missing reference data and failed record reads never masquerade as empty results', async t => {
+  const catalog = t.mock.method(Medicine, 'countDocuments', async () => 0);
+  const data = (await patientGet('/summary', self)).json.data;
+  assert.equal(data.analysisStatus, 'unavailable');
+  assert.equal(data.severityTotals, null);
+  catalog.mock.restore();
+  t.mock.method(MedicalRecord, 'find', () => { throw new Error('Private diagnostic'); });
+  const result = await patientGet('/prescriptions', self);
+  assert.equal(result.status, 500);
+  assert.equal(result.json.message, 'Internal server error');
 });

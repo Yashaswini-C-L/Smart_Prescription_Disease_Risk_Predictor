@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Info, ShieldCheck, Trash2, X } from 'lucide-react';
+import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
 import MedicinePicker from '../components/ddi/MedicinePicker';
 import ResolutionFeedback from '../components/ddi/ResolutionFeedback';
 import InteractionResults from '../components/ddi/InteractionResults';
@@ -8,16 +9,59 @@ import '../components/ddi/ddi.css';
 
 export const DISCLAIMER = 'Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice.';
 
+const SHOW_MANUAL_CHECK = false;
+
 export default function DrugInteractions() {
+  if (SHOW_MANUAL_CHECK) return <ManualChecker />;
+  return <div className="ddi-page">
+    <header className="ddi-page-heading">
+      <div>
+        <p className="ddi-eyebrow">SAVED PRESCRIPTIONS</p>
+        <h1>Drug Interaction Check</h1>
+        <p>Each prescription is checked separately. Interactions across different prescriptions are not detected.</p>
+      </div>
+      <span className="ddi-source-tag"><ShieldCheck size={16} aria-hidden="true" /> DDInter</span>
+    </header>
+    <InteractionSummaryCard showPrescriptions />
+    <aside className="ddi-notice">{DISCLAIMER}</aside>
+    <ReferenceNote />
+  </div>;
+}
+
+function ReferenceNote() {
+  const [meta, setMeta] = useState(null);
+  const [metaError, setMetaError] = useState('');
+  const [metaAttempt, setMetaAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setMetaError('');
+    interactionService.meta({ signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted) setMeta(result.data);
+    }).catch(failure => {
+      if (!controller.signal.aborted && !isCancelled(failure)) setMetaError(interactionError(failure));
+    });
+    return () => controller.abort();
+  }, [metaAttempt]);
+
+  return (
+    <footer className="ddi-reference" aria-label="Reference source and citation">
+      {meta ? <><h2>Reference source · {meta.source}</h2><p className="ddi-citation">{meta.citation}</p>
+        <details><summary>Dataset version and attribution</summary><p className="ddi-version">{meta.datasetVersion}</p>
+          <p>DDInter 2.0, © Computational Biology &amp; Drug Design Group. <a href="https://ddinter2.scbdd.com/download/" target="_blank" rel="noreferrer">Original data</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a> · <a href="https://ddinter2.scbdd.com/terms/" target="_blank" rel="noreferrer">Source disclaimer</a></p>
+          <p>Raw CSVs unchanged. Names normalized and duplicate pairs consolidated for this academic project. Adapted reference data uses the same license.</p>
+        </details></> : metaError ? <><h2>Reference details unavailable</h2><p role="alert">{metaError}</p>
+        <button type="button" className="ddi-text-button" onClick={() => setMetaAttempt(attempt => attempt + 1)}>Retry reference details</button></> : <p role="status">Loading DDInter source and citation…</p>}
+    </footer>
+  );
+}
+
+export function ManualChecker() {
   const [selected, setSelected] = useState([]);
   const [pending, setPending] = useState([]);
   const [response, setResponse] = useState(null);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [meta, setMeta] = useState(null);
-  const [metaError, setMetaError] = useState('');
-  const [metaAttempt, setMetaAttempt] = useState(0);
   const selectedRef = useRef([]);
   const checkRequest = useRef(null);
   const pendingKey = useRef(0);
@@ -29,17 +73,6 @@ export default function DrugInteractions() {
     mounted.current = true;
     return () => { mounted.current = false; checkRequest.current?.abort(); };
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setMetaError('');
-    interactionService.meta({ signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setMeta(result.data);
-    }).catch(failure => {
-      if (!controller.signal.aborted && !isCancelled(failure)) setMetaError(interactionError(failure));
-    });
-    return () => controller.abort();
-  }, [metaAttempt]);
 
   const replaceSelection = useCallback(next => {
     checkRequest.current?.abort();
@@ -114,7 +147,7 @@ export default function DrugInteractions() {
     </header>
 
     <aside className="ddi-disclaimer" aria-label="Medical disclaimer">
-      <Info size={20} aria-hidden="true" /><p>{meta?.disclaimer || DISCLAIMER}</p>
+      <Info size={20} aria-hidden="true" /><p>{DISCLAIMER}</p>
     </aside>
 
     <div className="ddi-workspace">
@@ -157,13 +190,6 @@ export default function DrugInteractions() {
       <InteractionResults ref={resultsRef} response={response} pending={pending} loading={checking} error={error} selectedCount={selected.length} />
     </div>
 
-    <footer className="ddi-reference" aria-label="Reference source and citation">
-      {meta ? <><h2>Reference source · {meta.source}</h2><p className="ddi-citation">{meta.citation}</p>
-        <details><summary>Dataset version and attribution</summary><p className="ddi-version">{meta.datasetVersion}</p>
-          <p>DDInter 2.0, © Computational Biology &amp; Drug Design Group. <a href="https://ddinter2.scbdd.com/download/" target="_blank" rel="noreferrer">Original data</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a> · <a href="https://ddinter2.scbdd.com/terms/" target="_blank" rel="noreferrer">Source disclaimer</a></p>
-          <p>Raw CSVs unchanged. Names normalized and duplicate pairs consolidated for this academic project. Adapted reference data uses the same license.</p>
-        </details></> : metaError ? <><h2>Reference details unavailable</h2><p role="alert">{metaError}</p>
-        <button type="button" className="ddi-text-button" onClick={() => setMetaAttempt(attempt => attempt + 1)}>Retry reference details</button></> : <p role="status">Loading DDInter source and citation…</p>}
-    </footer>
+    <ReferenceNote />
   </div>;
 }
