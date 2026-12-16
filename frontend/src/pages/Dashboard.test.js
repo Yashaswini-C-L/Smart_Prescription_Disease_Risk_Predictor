@@ -2,6 +2,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Dashboard from './Dashboard';
 import { dashboardService } from '../services/authService';
+import { interactionService } from '../services/interactionService';
 import { usePatient, PatientProvider } from '../services/PatientContext';
 import { useAuth } from '../services/AuthContext';
 import { patientService } from '../services/patientService';
@@ -14,6 +15,10 @@ jest.mock('../services/authService', () => ({
   dashboardService: {
     getSummary: jest.fn()
   }
+}));
+
+jest.mock('../services/interactionService', () => ({
+  interactionService: { summary: jest.fn() }
 }));
 
 jest.mock('../services/patientService', () => ({
@@ -98,6 +103,7 @@ describe('Dashboard Page Data Handling, Patient Context & Switch Safety', () => 
 
   beforeEach(() => {
     jest.clearAllMocks();
+    interactionService.summary.mockResolvedValue({ data: { prescriptions: [] } });
     localStorage.clear();
     useAuth.mockReturnValue({
       isAuthenticated: true,
@@ -116,6 +122,17 @@ describe('Dashboard Page Data Handling, Patient Context & Switch Safety', () => 
       error: '',
       refreshPatients: refreshPatientsMock
     });
+  });
+
+  test('loads the selected profile’s interaction summary instead of displaying the placeholder count', async () => {
+    dashboardService.getSummary.mockResolvedValue(buildSummaryResponse());
+    renderDashboard();
+
+    expect(await screen.findByText('No saved prescriptions found for this patient profile.')).toBeInTheDocument();
+    expect(interactionService.summary).toHaveBeenCalledWith(SELF_ID, expect.objectContaining({
+      signal: expect.any(Object)
+    }));
+    expect(screen.queryByText('Active Interactions')).not.toBeInTheDocument();
   });
 
   test('waits until PatientContext finishes loading before fetching dashboard summary and avoids fetch when no patient is selected', () => {
@@ -148,6 +165,7 @@ describe('Dashboard Page Data Handling, Patient Context & Switch Safety', () => 
 
     expect(screen.getByText('No Active Patient Profile Selected')).toBeInTheDocument();
     expect(dashboardService.getSummary).not.toHaveBeenCalled();
+    expect(interactionService.summary).not.toHaveBeenCalled();
   });
 
   test('renders loading state while dashboard summary is being fetched for selected patient', () => {
