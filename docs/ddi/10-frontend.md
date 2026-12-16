@@ -1,6 +1,45 @@
-# Drug interaction frontend — Task 7
+# Prescription page and dashboard card — Task 10B
 
-Completed 15 December 2026 on `member3-drug-interaction`. Reference behavior and API shapes remain those in [08-interaction-checking.md](08-interaction-checking.md) and [09-api.md](09-api.md).
+The protected preview reuses Member 1's Layout, AuthContext, PatientContext, Axios client and login page. The application route still needs Member 1's mount. The default view requests GET /api/interactions/summary once for both counts and the per-prescription list, avoiding inconsistent reads. GET /api/interactions/prescriptions is also available independently. GET /api/interactions/meta supplies the citation.
+
+- `pages/DrugInteractions.jsx` selects the prescription view with SHOW_MANUAL_CHECK = false. ManualChecker remains for regression coverage. The default patient router has no search, resolve or arbitrary check handlers.
+- `components/ddi/InteractionSummaryCard.jsx` can be rendered as `<InteractionSummaryCard />` within the team's providers. The page adds showPrescriptions. A non-self selection hides the results. The component cancels stale reads, distinguishes loading, unavailable (503), empty and failed requests, and supports retry. The shared 401 interceptor clears the session.
+- `PrescriptionCard.jsx` renders matched names, exclusions, badges with text and icons, warnings and advice. No descriptions are supplied by DDInter. Unknown severity stays unclassified. Interactions across different prescriptions are not detected.
+- Results are kept in React memory only. A disconnected source displays “Prescription records are not available yet.” A successful empty response displays “No current prescriptions.”
+
+## Reproduce locally
+
+Use a populated isolated loopback database and the existing harness instructions in backend/dev/README.md. Set DDI_LOCAL_MONGODB_URI, a private JWT_SECRET and a private DDI_DEV_PASSWORD in the backend process environment. From backend run `node dev/ddiToken.js` with stdout discarded to provision the dedicated local account. Set DDI_DEMO=1 and run `node dev/ddiServer.js`. Without that flag the default disconnected source is used. Never deploy the harness.
+
+From frontend run `npm run dev:ddi -- --port 55173` and open http://127.0.0.1:55173/login. Sign in as member3-ddi-local@example.invalid with the local fixture password. “DEMO DATA, local only” identifies synthetic groupings derived from actual local DDInter records. The demo is restricted to dedicated local fixtures. It is never imported by the application router.
+
+## Observed on 16 December 2026
+
+Full React suite passed 90/90 in 13 suites. Both npm run build and npm run build:ddi succeeded. The application build still contains Member 1's placeholder. The preview build exercises the DDI page. Vite warned about two lucide-react client directives.
+
+| Headless browser | 360 px | 768 px | 1280 px |
+| --- | --- | --- | --- |
+| Chromium 149 | Pass | Pass | Pass |
+| Firefox 151 | Pass | Pass | Pass |
+
+At each size the local browser test used keyboard login, opened the reference disclosure and retried requests with the keyboard. Five labeled demo prescriptions yielded three analyzed, two with hits and two unchecked. Major and unknown pairs appeared inside their respective cards. A different verified major pair split into two singletons produced two insufficient-medicine messages and no hit. A no-record card used the approved wording. No horizontal overflow was measured. The DDI disclosure and reference links measured at least 44 px high.
+
+Restarting the harness without the demo showed the 503 state. Stopping it and retrying produced a proxy 502 with an unavailable message. Retrying with an expired local JWT produced a 401, token removal and login redirect. Browser storage checks found only token and user keys in local storage, no demo medicines in local or session storage and no demo names in captured browser console messages. The disposable local account was deleted. No real prescription retrieval or production dashboard integration was tested.
+
+The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
+
+```ts
+getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
+  id: string;
+  date: string;
+  medicines: Array<{ name: string; medicineId?: string }>;
+}>>
+```
+
+The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
+
+<details>
+<summary>Archived Task 7 manual checker and original testing evidence</summary>
 
 ## Existing frontend and scope
 
@@ -125,8 +164,4 @@ Tests cover debounce/cancellation and stale responses, keyboard operation, loadi
 
 The final preview build passed in **3.80 s**, transforming **2,208 modules**. It emitted HTML 0.54 kB, CSS 32.96 kB and JavaScript 359.36 kB (113.35 kB gzip). Existing tests emit React act/router future warnings; the client build emits lucide use-client directive warnings. Existing CRA dependency deprecation notices were retained rather than upgrading another member's tooling. No final test failures remain. The backend's previous 148-test result is recorded in 09-api.md; it is not counted as a newly repeated Task 7 run.
 
-## Limitations and decisions
-
-Only generic catalog names are supported; there is no brand/synonym mapping or interaction mechanism text. Fuzzy suggestions are not diagnoses or automatic selections. This remains a pairwise reference lookup, with limited database coverage, not patient-specific clinical assessment. Refresh clears the medicine list intentionally. Metadata/network failures remain explicit states. Member 1's broader layout and auth storage behavior were reused unchanged.
-
-No additional package or dataset decision is pending. Member 1 must perform the documented application-route and backend mounts. Raw data and reference collections remain unchanged. The local authentication fixture is the sole intentional database write for this preview. Task 8 is not started.
+</details>

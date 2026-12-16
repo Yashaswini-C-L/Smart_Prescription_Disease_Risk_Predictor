@@ -251,11 +251,43 @@ All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId
 
 ---
 
-## 5. Module 3: Drug-Drug Interaction Detection (implemented; mounts pending)
+## 5. Module 3 — Drug Interaction Detection
 
-Branch: `member3-drug-interaction`. The four authenticated stateless reference endpoints are documented in the **DDI reference API — Task 6** section below and [09-api.md](ddi/09-api.md). Current medicine search is `/api/interactions/medicines/search`, not `/api/medicines`. `/check` accepts either `medicineIds` or `names`, never `medicines` or `patientProfileId`. DDInter IDs are strings, and severity is major/moderate/minor/unknown. No descriptions or clinical recommendations are present in the reference data.
+### Current patient API — Task 10B
 
-The earlier proposed patient-specific check example and alerts-history endpoint are superseded. There is no `/api/interactions/alerts`, result persistence, allergy assessment or saved-prescription lookup in the current code. Member 2's record model is absent. [11-integration-contract.md](ddi/11-integration-contract.md) specifies the future self-owned records/provenance and recomputed-dashboard contract; the analysis functions accept supplied records, while retrieval and routes remain pending. No new endpoint or saved-medicines button was added in Task 8.
+Built in the interaction router on `member-3-drug-interactions`. Member 1 still needs to mount the router and error adapter. Both prescription endpoints operate in contract mode until the real source is connected.
+
+All three GETs require a Bearer token via `protect`. Responses have `Cache-Control: no-store` and a top-level disclaimer. Success is `{ success: true, message, data, disclaimer }`. Errors are `{ success: false, message, disclaimer }`. The prescription endpoints take no body or query parameters. Only `req.user._id` reaches the source.
+
+| Path | Success data |
+| --- | --- |
+| `/api/interactions/prescriptions` | `{ prescriptions: Analysis[] }` |
+| `/api/interactions/summary` | `{ prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals: { major, moderate, minor, unknown }, highestSeverity, prescriptions: Analysis[] }` |
+| `/api/interactions/meta` | `{ source, datasetVersion, citation, disclaimer }` |
+
+Each current prescription is checked independently. Interactions across different prescriptions are not detected. The same pair appearing twice in separate prescriptions counts twice. Partial checks count as analyzed. Fewer than two distinct matches yields `not_enough_medicines` and “Not enough medicines to compare.” Over 20 matches within one prescription yields `review_required`. Neither contributes interaction counts. Highest severity is null without hits and unknown when only unclassified records exist.
+
+A connected source returning [] produces 200 with “No current prescriptions.”, an empty list and, for summary, zero counts and null highestSeverity. The default disconnected source throws and produces 503 with “Prescription records are not connected yet.” No result is stored.
+
+- 400 for selectors or bodies on prescription reads, 401 for missing or invalid authentication, 404 for unavailable paths.
+- 422 for more than 20 current prescriptions. The whole request is rejected before analysis. The cap bounds pair comparisons at 20 × 190 = 3,800 per request. Never truncate to the first 20.
+- Unexpected failures produce generic 500 responses. No medicine names, query strings or source errors enter DDI request logs.
+
+The default patient router omits search, resolve and manual check. Those handlers are retained for isolated regression tests. No catalog browsing is exposed.
+
+The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
+
+```ts
+getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
+  id: string;
+  date: string;
+  medicines: Array<{ name: string; medicineId?: string }>;
+}>>
+```
+
+The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
+
+[Analysis fields](ddi/08-interaction-checking.md) · [Mount instructions](ddi/09-api.md) · [Ownership rules](ddi/11-integration-contract.md)
 
 ---
 
@@ -333,13 +365,8 @@ The earlier proposed patient-specific check example and alerts-history endpoint 
   - Aggregate medical records, drug interaction alerts, and disease risk assessments strictly by `{ accountOwnerId, patientProfileId }`.
   - Never allow exporting another owner's or archived profile's data (`404 Patient profile not found`), unless a future audit endpoint explicitly opts into read-only archived export.
 
-## DDI integration checkpoint — 15 December 2026
-
-The combined CommonJS backend uses one backend/package.json, config/db.js and middleware/authMiddleware.js. The DDI name service and reference data are available through the existing service and script modules. The HTTP reference router is implemented (Task 6 section below) and awaits Member 1's application mount.
-
-For Member 3, the approved DDInter source provides severity values major, moderate, minor and unknown. Description and recommendation fields are unavailable in the downloaded reference data. The obsolete proposed DDI examples have been removed. Full name-service response contracts are in [DDI name standardization](ddi/06-name-standardization.md).
-
-Current reference checks use protect without patient-profile context. Future saved-record reads must derive ownership from trusted middleware and the self-only scope in 11-integration-contract.md. Do not retrofit a client-supplied patientProfileId into the existing reference API.
+<details>
+<summary>Historical DDI service and manual API notes, superseded by section 5</summary>
 
 ## DDI interaction service — Task 5, 15 December 2026
 
@@ -418,12 +445,4 @@ No server/auth changes were made here. Earlier middleware that sends a response 
 
 Validation passed 15 API tests spanning 108 HTTP requests, with zero endpoint write commands and unchanged collection counts. The normal full backend `npm test` passed **148 tests in 19 suites, zero failures**. All live test reads used `TEST_MONGODB_URI` against the isolated local development database. The temporary authentication fixture was cleaned up.
 
-## Planned prescription endpoints (Task 10A)
-
-Neither route is mounted or implemented. Under /api/interactions, both GET requests will use protect and server-verified self ownership. They accept no body or patient selector. Only eligible current prescriptions enter analysis. Interactions across different prescriptions are not detected.
-
-- GET /prescriptions will return { success: true, data: { prescriptions: Analysis[] }, disclaimer }.
-- GET /summary will return { success: true, data: Summary, disclaimer }. Summary contains prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity and prescriptions (the same analysis list). A pair present in two prescriptions counts twice.
-- Failed or incomplete record retrieval must report unavailable through the existing error envelope. An empty eligible list yields an empty list, zero counts and null highestSeverity. A single checkable medicine yields not_enough_medicines for that prescription.
-
-See [analysis shapes](ddi/08-interaction-checking.md) and [ownership contract](ddi/11-integration-contract.md).
+</details>

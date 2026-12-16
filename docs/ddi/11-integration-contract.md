@@ -1,30 +1,26 @@
-# Saved prescriptions and dashboard integration contract
+# Current prescription source and ownership
 
-Task 10A implements analysis of supplied prescriptions. Saved-record access, dashboard integration and HTTP handlers remain pending.
+The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
 
-Member 1 already implements `backend/routes/dashboardRoutes.js` GET `/summary`, with `apiLimiter`, `protect`, `resolvePatientContext()` and `getDashboardSummary`. The dashboard controller returns `{ success: true, data: summaryData }`; failures are `{ success: false, message }`. Its prescription/medication/interaction statistics are currently zeros and recentRecords is empty. The frontend Dashboard and patient context exist. No dashboard code was changed.
+```ts
+getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
+  id: string;
+  date: string;
+  medicines: Array<{ name: string; medicineId?: string }>;
+}>>
+```
 
-## What Member 2 must supply
+The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
 
-Use the proposed medicalrecords ownership convention or agree an explicit adapter before integration. The following are **requested fields**, not claims about stored data:
+## Observed Member 2 schema, pending integration
 
-| Field | Required contract |
-| --- | --- |
-| `_id` | Stable record identifier for provenance |
-| `accountOwnerId` | Immutable User reference, set from authenticated user context |
-| `patientProfileId` | Immutable PatientProfile reference verified as active and owned by accountOwnerId |
-| `recordType` | `prescription` for eligible records; lab reports excluded |
-| `recordDate` | Valid prescription date, available for provenance; not proof the medicines are still being taken |
-| `medicines` | Array of objects; each `name` is a nonempty generic-name string, at most 100 UTF-16 code units after trimming |
-| `medicines[].name` | Exact extraction field; dosage/frequency/duration may remain separate optional fields and are not used for clinical inference |
+Only member-2-medical-records at cedbe72 contains backend/models/MedicalRecord.js. MedicalRecord uses medicalrecords, userId, _id, recordType, recordDate and medicines containing name, dosage, frequency and duration. This branch has no patientProfileId, medicineId, active flag or reliable end date. Its userId links to User. A record date and optional free-text duration cannot establish whether treatment is current.
 
-Map each eligible record separately to { id: _id, date: recordDate, medicines: [{ name, medicineId? }] }. Only supply a confirmed DDInter ID. Never flatten records into one medicine list. Confirm handling of OCR-unreviewed text, discontinued/historical prescriptions, deleted/archived records, date ordering and pagination. The proposed model has no verified active-regimen field. **All historical prescriptions must not silently be described as current medicines.** Source names are retained for review; brands/unrecognized text remain unresolved. No file URL, document bytes, OCR body, notes, clinician details or unrelated patient fields are needed in the DDI projection.
-
-Before connecting saved records, Member 2 must provide its real model/export path, exact types/field names, eligible-record rule and a local test fixture workflow. Provide indexes beginning with `{ accountOwnerId, patientProfileId, recordType }`, with date ordering as needed. Do not send real patient documents to this repository.
+Before connecting, confirm an authoritative current-status rule and whether userId records reliably represent the self profile. If family records share an account, require verified per-profile ownership as well. Exclude lab reports, inactive, archived and unconfirmed historical prescriptions. Do not infer activity or silently treat an incomplete query as empty. Use a bounded read that detects a 21st result, so the controller can reject the request. Omit document contents, URLs, personal notes and unrelated fields. Confirm access with real cross-owner, cross-profile, current, expired and empty fixtures on the isolated test database.
 
 ## Authentication and isolation boundary
 
-For the current requested **logged-in patient's own** scope, derive accountOwnerId exclusively from `req.user._id` populated by `protect`. Resolve the active `relationship: 'self'` PatientProfile server-side using this accountOwnerId; never assume User ID equals PatientProfile ID. Do not accept userId, accountOwnerId or patientProfileId from the request body as authority. Every record query must contain both verified accountOwnerId and self patientProfileId, plus prescription/eligibility filters. An absent/inactive self profile gives a generic unavailable/not-found result, not fallback to another profile.
+For the current requested **logged-in patient's own** scope, derive accountOwnerId exclusively from `req.user._id` populated by `protect`. Resolve the active `relationship: 'self'` PatientProfile server-side using this accountOwnerId; never assume User ID equals PatientProfile ID. Do not accept userId, accountOwnerId or patientProfileId from the request body as authority. For a profile-aware model every record query must contain both verified accountOwnerId and self patientProfileId, plus prescription/eligibility filters. An absent/inactive self profile gives a generic unavailable/not-found result, not fallback to another profile.
 
 Member 1's dashboard can select family profiles. This initial self-only DDI contract must not silently use self medicines on a family dashboard, or mix family regimens. For a non-self selected profile, return an explicit unavailable state until the team approves extending the scope. Any later family extension must accept only middleware-verified `req.patientProfile`, enforce ownership again, and gain cross-owner/cross-profile tests. It cannot trust a bare client-supplied ID.
 
@@ -35,10 +31,24 @@ After authorization and eligibility filtering, call analyzePrescriptions(list) o
 
 Future integration tests must cover cross-owner and cross-profile isolation, archived records, unreviewed OCR, incomplete reads and database failures. The pure analysis functions cannot authorize a record read.
 
-## Planned prescription endpoints (Task 10A)
+## Current patient API — Task 10B
 
-Neither route is mounted or implemented. Under /api/interactions, both GET requests will use protect and server-verified self ownership. They accept no body or patient selector. Only eligible current prescriptions enter analysis. Interactions across different prescriptions are not detected.
+Built in the interaction router on `member-3-drug-interactions`. Member 1 still needs to mount the router and error adapter. Both prescription endpoints operate in contract mode until the real source is connected.
 
-- GET /prescriptions will return { success: true, data: { prescriptions: Analysis[] }, disclaimer }.
-- GET /summary will return { success: true, data: Summary, disclaimer }. Summary contains prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity and prescriptions (the same analysis list). A pair present in two prescriptions counts twice.
-- Failed or incomplete record retrieval must report unavailable through the existing error envelope. An empty eligible list yields an empty list, zero counts and null highestSeverity. A single checkable medicine yields not_enough_medicines for that prescription.
+All three GETs require a Bearer token via `protect`. Responses have `Cache-Control: no-store` and a top-level disclaimer. Success is `{ success: true, message, data, disclaimer }`. Errors are `{ success: false, message, disclaimer }`. The prescription endpoints take no body or query parameters. Only `req.user._id` reaches the source.
+
+| Path | Success data |
+| --- | --- |
+| `/api/interactions/prescriptions` | `{ prescriptions: Analysis[] }` |
+| `/api/interactions/summary` | `{ prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals: { major, moderate, minor, unknown }, highestSeverity, prescriptions: Analysis[] }` |
+| `/api/interactions/meta` | `{ source, datasetVersion, citation, disclaimer }` |
+
+Each current prescription is checked independently. Interactions across different prescriptions are not detected. The same pair appearing twice in separate prescriptions counts twice. Partial checks count as analyzed. Fewer than two distinct matches yields `not_enough_medicines` and “Not enough medicines to compare.” Over 20 matches within one prescription yields `review_required`. Neither contributes interaction counts. Highest severity is null without hits and unknown when only unclassified records exist.
+
+A connected source returning [] produces 200 with “No current prescriptions.”, an empty list and, for summary, zero counts and null highestSeverity. The default disconnected source throws and produces 503 with “Prescription records are not connected yet.” No result is stored.
+
+- 400 for selectors or bodies on prescription reads, 401 for missing or invalid authentication, 404 for unavailable paths.
+- 422 for more than 20 current prescriptions. The whole request is rejected before analysis. The cap bounds pair comparisons at 20 × 190 = 3,800 per request. Never truncate to the first 20.
+- Unexpected failures produce generic 500 responses. No medicine names, query strings or source errors enter DDI request logs.
+
+The default patient router omits search, resolve and manual check. Those handlers are retained for isolated regression tests. No catalog browsing is exposed.

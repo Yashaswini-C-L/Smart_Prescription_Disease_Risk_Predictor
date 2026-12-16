@@ -1,16 +1,44 @@
-# Member 3 integration handoff
+# Member 3 integration handoff — Task 10B
 
-16 December 2026. Team branch member-3-drug-interactions. Task 10A changes only DDI analysis, tests and documentation.
+## Current patient API — Task 10B
 
-## What is ready and what is blocked
+Built in the interaction router on `member-3-drug-interactions`. Member 1 still needs to mount the router and error adapter. Both prescription endpoints operate in contract mode until the real source is connected.
 
-Ready: reference models/import/verifier, generic-name resolver, stateless pair checker, four protected API endpoints and the responsive DrugInteractions page. Medicine IDs are DDInter strings; User/PatientProfile IDs remain ObjectIds. No descriptions, brand mappings or saved check collection exist.
+All three GETs require a Bearer token via `protect`. Responses have `Cache-Control: no-store` and a top-level disclaimer. Success is `{ success: true, message, data, disclaimer }`. Errors are `{ success: false, message, disclaimer }`. The prescription endpoints take no body or query parameters. Only `req.user._id` reaches the source.
 
-Task 10A adds independent analysis and dashboard aggregation in backend/services/ddi/prescriptionAnalysis.js. Member 2 must supply authorized current records before integration. Call analyzePrescriptions on separate records, then summarizeAnalyses on its results. Never pool medicines. Interactions across different prescriptions are not detected. A recurring pair counts once per prescription. Display partial and skipped states explicitly.
+| Path | Success data |
+| --- | --- |
+| `/api/interactions/prescriptions` | `{ prescriptions: Analysis[] }` |
+| `/api/interactions/summary` | `{ prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals: { major, moderate, minor, unknown }, highestSeverity, prescriptions: Analysis[] }` |
+| `/api/interactions/meta` | `{ source, datasetVersion, citation, disclaimer }` |
 
-GET /api/interactions/prescriptions and GET /api/interactions/summary are planned only. Do not mount them yet. See [ownership and responses](11-integration-contract.md). Dashboard placeholders do not represent completed checks.
+Each current prescription is checked independently. Interactions across different prescriptions are not detected. The same pair appearing twice in separate prescriptions counts twice. Partial checks count as analyzed. Fewer than two distinct matches yields `not_enough_medicines` and “Not enough medicines to compare.” Over 20 matches within one prescription yields `review_required`. Neither contributes interaction counts. Highest severity is null without hits and unknown when only unclassified records exist.
 
-The final local backend npm test run passed 155 tests in 19 suites with zero failures or skips in 14.569 seconds, including seven prescription tests.
+A connected source returning [] produces 200 with “No current prescriptions.”, an empty list and, for summary, zero counts and null highestSeverity. The default disconnected source throws and produces 503 with “Prescription records are not connected yet.” No result is stored.
+
+- 400 for selectors or bodies on prescription reads, 401 for missing or invalid authentication, 404 for unavailable paths.
+- 422 for more than 20 current prescriptions. The whole request is rejected before analysis. The cap bounds pair comparisons at 20 × 190 = 3,800 per request. Never truncate to the first 20.
+- Unexpected failures produce generic 500 responses. No medicine names, query strings or source errors enter DDI request logs.
+
+The default patient router omits search, resolve and manual check. Those handlers are retained for isolated regression tests. No catalog browsing is exposed.
+
+The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
+
+```ts
+getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
+  id: string;
+  date: string;
+  medicines: Array<{ name: string; medicineId?: string }>;
+}>>
+```
+
+The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
+
+The full backend suite passed 159/159 tests in 19 suites with zero skips. The isolated HTTP suite recorded 132 requests, 132 audit entries, unchanged collection counts and zero write commands during requests. Test users were removed. Authenticated-user isolation was verified with injected sources. Real record ownership and current-status filtering still require integration tests.
+
+Member 1 can import InteractionSummaryCard from ../components/ddi/InteractionSummaryCard in Dashboard.jsx and render `<InteractionSummaryCard />` within the existing providers. The dashboard was left unchanged. Confirm self-profile ownership before enabling real reads. The summary is computed on request. Do not use placeholder zeros for unavailable records.
+
+The full frontend suite passed 90/90 tests. Production and preview builds succeeded. [Browser evidence and labeled demo setup](10-frontend.md) cover Chromium and Firefox at 360, 768 and 1280 px. DDI_DEMO=1 selects the demo only in the loopback harness. Leave it unset for the disconnected state.
 
 ## Exact lines Member 1 must integrate
 
@@ -21,7 +49,7 @@ app.use('/api/interactions', require('./routes/interactionRoutes'));
 app.use('/api/interactions', require('./routes/interactionRoutes').handleError);
 ```
 
-The second line is a four-argument Express error handler exported on the router. It must precede the global error handler so upstream JSON parse/size errors use the DDI generic shape and disclaimer. Existing global CORS/method/sanitizer responses can terminate before the router; they retain Member 1's shapes. Do not claim the scoped adapter overrides those direct responses. Run an integrated smoke test after mounting. All four DDI routes already use `protect`; do not replace it or add a second authentication implementation. Reference lookups do not take patientProfileId. Record integration will need the separate ownership contract.
+The second line is a four-argument Express error handler exported on the router. It must precede the global error handler so upstream JSON parse/size errors use the DDI generic shape and disclaimer. Existing global CORS/method/sanitizer responses can terminate before the router; they retain Member 1's shapes. Do not claim the scoped adapter overrides those direct responses. Run an integrated smoke test after mounting. All three DDI routes already use `protect`; do not replace it or add a second authentication implementation. Reference lookups do not take patientProfileId. Record integration will need the separate ownership contract.
 
 In frontend/src/App.jsx:
 
@@ -137,8 +165,8 @@ The Vite build includes the DDI page through the temporary entry. The CRA build 
 
 Temporary preview files: frontend/ddi-preview.html, frontend/src/ddi-preview.jsx, frontend/vite.config.mjs. Remove dev:ddi/build:ddi scripts and Vite dependency/lock entries only if the team will retain CRA. Do not remove DDI page/components/service/tests/reference fixture or Member 1's baseline frontend. Remove generated dist-ddi output through normal local cleanup; it is not committed.
 
-Local-only backend/dev/ddiLocal.js, ddiServer.js, ddiToken.js and README.md can be removed or retained as explicitly non-deployed developer tooling. Never deploy the fixture-creation script or local harness as the production entry point. The local fixture may be removed from the local development DB separately after testing; do not touch patient or reference collections. All removal instructions here are handoff notes, not deletions performed now.
+Local-only backend/dev/ddiLocal.js, ddiDemoSource.js, ddiServer.js, ddiToken.js and README.md can be removed or retained as explicitly non-deployed developer tooling. Never deploy the fixture-creation script or local harness as the production entry point. The local fixture may be removed from the local development DB separately after testing; do not touch patient or reference collections. All removal instructions here are handoff notes, not deletions performed now.
 
 ## Release decisions
 
-Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Run Firefox/Safari and assistive-technology checks before claiming broad compatibility/accessibility certification; Firefox was unavailable in this environment. NFR-02 and NFR-07 remain Partly. Agree Member 2's record eligibility/ownership contract, perform Member 1's mounts, and confirm the shared import target. No new clinical feature is authorized by this document.
+Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Firefox and Chromium passed the Task 10B local checks. Safari and assistive-technology checks remain open. Confirm the real source contract and perform the application mounts before release.
