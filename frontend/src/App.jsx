@@ -6,6 +6,11 @@ import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import FamilyManagement from './pages/FamilyManagement';
 import Profile from './pages/Profile';
+import MedicalTimeline from './pages/MedicalTimeline';
+import UploadPrescription from './pages/UploadPrescription';
+import UploadLabReport from './pages/UploadLabReport';
+import RecordDetail from './pages/RecordDetail';
+import DrugInteractions from './pages/DrugInteractions';
 import Login from './pages/Login';
 import Register from './pages/Register';
 
@@ -61,27 +66,14 @@ function App() {
               <Route path="family" element={<FamilyManagement />} />
               <Route path="profile" element={<Profile />} />
 
+            {/* Member 2: Medical Record Management */}
+            <Route path="timeline" element={<MedicalTimeline />} />
+            <Route path="timeline/upload-prescription" element={<UploadPrescription />} />
+            <Route path="timeline/upload-lab-report" element={<UploadLabReport />} />
+            <Route path="timeline/:id" element={<RecordDetail />} />
+
             {/* Reserved Module Routes for teammates */}
-            <Route
-              path="timeline"
-              element={
-                <ModulePlaceholder
-                  title="Medical Timeline & Records"
-                  member="Member 2"
-                  description="Prescription and Lab Report upload with chronological visualization will be integrated here."
-                />
-              }
-            />
-            <Route
-              path="interactions"
-              element={
-                <ModulePlaceholder
-                  title="Drug-Drug Interaction Checker"
-                  member="Member 3"
-                  description="Real-time multi-drug safety checks and alert badges will be integrated here."
-                />
-              }
-            />
+            <Route path="interactions" element={<DrugInteractions />} />
             <Route
               path="risk-assessment"
               element={

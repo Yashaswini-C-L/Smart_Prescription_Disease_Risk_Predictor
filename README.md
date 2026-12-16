@@ -83,7 +83,12 @@ The application uses a clinical, minimal aesthetic avoiding excessive animations
    ```bash
    cp .env.example .env
    ```
-   *(Ensure MongoDB is running or configure your MongoDB Atlas connection string in `backend/.env`)*
+   Configure `backend/.env` privately (never commit `.env`):
+   - `MONGODB_URI`: MongoDB connection string (local or team Atlas URI).
+   - `JWT_SECRET`: Unique random secret of at least 32 characters (placeholder values are rejected at startup).
+   - `JWT_EXPIRES_IN`: Token lifetime (default `7d`).
+   - `PORT`: Backend HTTP port (default `5000`).
+   - `CLIENT_URL`: Allowed frontend origin (default `http://localhost:3000`).
 3. Install dependencies:
    ```bash
    npm install
@@ -95,6 +100,20 @@ The application uses a clinical, minimal aesthetic avoiding excessive animations
    npm start
    ```
    *The backend will run at `http://localhost:5000` (Health Check: `http://localhost:5000/api/health`)*
+
+#### Local MongoDB Setup for Automated Backend Tests
+Automated DDI database tests require a local MongoDB instance and **must never target production MongoDB Atlas**:
+1. Create the local MongoDB data directory (if it does not already exist) and start MongoDB locally (Windows example with MongoDB Server 8.2.5):
+   ```powershell
+   New-Item -ItemType Directory -Force -Path C:\data\db | Out-Null
+   mongod --dbpath C:\data\db --bind_ip 127.0.0.1 --port 27017
+   ```
+2. Target a local `_test` or `_dev` database via `TEST_MONGODB_URI` (for example `mongodb://127.0.0.1:27017/smart_prescription_test`) and provide an ephemeral test `JWT_SECRET` (>= 32 characters) in the test shell:
+   ```powershell
+   $env:TEST_MONGODB_URI='mongodb://127.0.0.1:27017/smart_prescription_test'
+   $env:JWT_SECRET='<ephemeral-32plus-char-test-secret>'
+   npm test
+   ```
 
 ### 2. Frontend (React JS & Tailwind CSS)
 1. Open a new terminal and navigate to the frontend directory:
@@ -146,15 +165,17 @@ The application uses a clinical, minimal aesthetic avoiding excessive animations
 
 The DDI module resolves generic medicine names and compares up to 20 confirmed medicines (190 unique pairs) against the approved DDInter snapshot. It returns known recorded severity, explicit unresolved inputs and database-specific absent-record wording. Checks are stateless; no patient interaction history is stored. Brand names and fuzzy suggestions are never silently converted or accepted.
 
-Start with the [single team handoff](docs/ddi/12-handoff.md), [API contract](docs/ddi/09-api.md), [frontend guide](docs/ddi/10-frontend.md) and [final quality report](docs/ddi/13-quality-report.md). The router/page are tested in the local harness; Member 1 must mount them in the shared application. Member 2's saved-record model is absent, so saved-medicine/dashboard integration is [contract only](docs/ddi/11-integration-contract.md).
+Start with the [single team handoff](docs/ddi/12-handoff.md), [API contract](docs/ddi/09-api.md), [frontend guide](docs/ddi/10-frontend.md) and [final quality report](docs/ddi/13-quality-report.md). The router/page are tested in the local harness; Member 1 must mount them in the shared application. Member 2's medical records are user-scoped (not yet family-profile-scoped), so saved-medicine/dashboard DDI integration remains [contract only](docs/ddi/11-integration-contract.md).
 
 The [Task 9 close-out](docs/ddi/14-closeout.md) contains the test synchronization fix, repeated-suite measurements, production-only dependency audit, branch-history secret review and browser coverage limits. NFR-02 and NFR-07 remain Partly; this module is not being declared deployment-ready by passing tests alone.
 
 ### Setup and dataset
 
-Run `npm ci` in backend/ and frontend/. Supply MONGODB_URI and the existing authentication environment privately; use backend/.env.example only as a placeholder reference. Never commit real credentials. Download the eight official DDInter CSVs as described in [license notes](docs/ddi/02-license-notes.md) and keep them unchanged in data/raw/ddinter/ (gitignored).
+Run `npm ci` in `backend/` and `frontend/`. Supply `MONGODB_URI` and `JWT_SECRET` (>= 32 characters) privately; use `backend/.env.example` only as a placeholder reference and never commit real credentials.
 
-From backend/, run `npm run ddi:import -- --dry-run` first. Then follow the handoff's explicit live database-name confirmation procedure before `npm run ddi:import` and `npm run ddi:verify`. No shared import has been performed by Task 8. Expected counts: **1,939 medicines, 160,235 pairs**; major 26,914, moderate 96,675, minor 6,833, unknown 29,813. The importer pins the inspected source hash; a newer download needs a separate review. Local tests use TEST_MONGODB_URI only. See the handoff for full backend/frontend tests, builds and the isolated preview commands.
+Download the eight official DDInter 2.0 CSVs (`ddinter_downloads_code_A.csv`, `B`, `D`, `H`, `L`, `P`, `R`, `V`) from `https://ddinter2.scbdd.com/download/` as described in [license notes](docs/ddi/02-license-notes.md) and place them unchanged in repository-root `data/raw/ddinter/` (gitignored).
+
+From `backend/`, point `MONGODB_URI` at your local test database (e.g. `mongodb://127.0.0.1:27017/smart_prescription_test`) and run `npm.cmd run ddi:import -- '--dry-run'` (or `npm run ddi:import -- --dry-run` in bash) first. Then follow the handoff's explicit live database-name confirmation procedure before `npm run ddi:import` and `npm run ddi:verify`. Expected counts: **1,939 medicines, 160,235 pairs** (major 26,914, moderate 96,675, minor 6,833, unknown 29,813). The importer pins the inspected source SHA-256 hash (`be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a`); a newer download needs a separate review. Local tests use `TEST_MONGODB_URI` (loopback `_dev`/`_test` only) and `JWT_SECRET`. See the handoff for full backend/frontend tests, builds, and the isolated preview commands.
 
 ### API summary
 

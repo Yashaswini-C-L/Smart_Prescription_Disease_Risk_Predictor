@@ -8,6 +8,9 @@ const ROUTE_TITLE_CONFIG = [
   { path: '/family', title: 'Family Management' },
   { path: '/profile', title: 'Patient Profile' },
   { path: '/timeline', title: 'Medical Timeline & Records' },
+  { path: '/timeline/upload-prescription', title: 'Upload Prescription' },
+  { path: '/timeline/upload-lab-report', title: 'Upload Laboratory Report' },
+  { path: '/timeline/:id', title: 'Medical Record Details' },
   { path: '/interactions', title: 'Drug-Drug Interaction Checker' },
   { path: '/risk-assessment', title: 'Disease Risk Assessment' },
   { path: '/roadmap', title: 'Health Monitoring Roadmap' }

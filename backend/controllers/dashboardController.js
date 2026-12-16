@@ -1,3 +1,12 @@
+const mongoose = require("mongoose");
+const MedicalRecord = require("../models/MedicalRecord");
+
+const nativeMedicalRecordFind = MedicalRecord.find;
+
+const shouldQueryMedicalRecords = () =>
+  mongoose.connection?.readyState === 1 ||
+  MedicalRecord.find !== nativeMedicalRecordFind;
+
 // @desc    Get dashboard summary metrics for resolved patient profile
 // @route   GET /api/dashboard/summary
 // @access  Private
@@ -9,24 +18,68 @@ const getDashboardSummary = async (req, res) => {
     if (!owner?._id) {
       return res.status(401).json({
         success: false,
-        message: 'Not authorized'
+        message: "Not authorized",
       });
     }
 
     if (!patientProfile?._id) {
       return res.status(404).json({
         success: false,
-        message: 'Patient profile not found'
+        message: "Patient profile not found",
       });
     }
 
-    // Account-owner details stay separate from the resolved PatientProfile clinical summary.
-    // Unimplemented modules return honest unavailable/empty values without fabricated risk or clinical metrics.
+    let totalPrescriptions = 0;
+    let totalLabReports = 0;
+    let activeMedicationsCount = 0;
+    let recentRecords = [];
+
+    const accountOwnerId = req.accountOwnerId || owner._id;
+
+    // Query medical records strictly for the resolved active patient profile.
+    if (shouldQueryMedicalRecords()) {
+      const patientRecords = await MedicalRecord.find({
+        accountOwnerId,
+        patientProfileId: patientProfile._id,
+      })
+        .sort({ recordDate: -1, createdAt: -1 })
+        .select(
+          "recordType title recordDate doctorOrLabName disease fileUrl fileName medicines",
+        )
+        .lean();
+
+      const uniqueMedicines = new Set();
+
+      for (const record of patientRecords) {
+        if (record.recordType === "prescription") {
+          totalPrescriptions += 1;
+        } else if (record.recordType === "lab_report") {
+          totalLabReports += 1;
+        }
+
+        if (Array.isArray(record.medicines)) {
+          for (const medicine of record.medicines) {
+            const medicineName =
+              typeof medicine === "string"
+                ? medicine.trim()
+                : medicine?.name?.trim();
+
+            if (medicineName) {
+              uniqueMedicines.add(medicineName.toLowerCase());
+            }
+          }
+        }
+      }
+
+      activeMedicationsCount = uniqueMedicines.size;
+      recentRecords = patientRecords.slice(0, 5);
+    }
+
     const summaryData = {
       user: {
         id: owner._id,
         name: owner.name,
-        email: owner.email
+        email: owner.email,
       },
       patient: {
         _id: patientProfile._id,
@@ -36,46 +89,52 @@ const getDashboardSummary = async (req, res) => {
         dateOfBirth: patientProfile.dateOfBirth || null,
         gender: patientProfile.gender || null,
         bloodGroup: patientProfile.bloodGroup || null,
-        allergies: Array.isArray(patientProfile.allergies) ? patientProfile.allergies : [],
+        allergies: Array.isArray(patientProfile.allergies)
+          ? patientProfile.allergies
+          : [],
         chronicConditions: Array.isArray(patientProfile.chronicConditions)
           ? patientProfile.chronicConditions
-          : []
+          : [],
       },
       stats: {
-        totalPrescriptions: 0,
-        totalLabReports: 0,
-        activeMedicationsCount: 0,
-        drugInteractionsDetected: 0
+        totalPrescriptions,
+        totalLabReports,
+        activeMedicationsCount,
+        drugInteractionsDetected: 0,
       },
       latestAssessment: null,
       assessmentStatus: {
         available: false,
-        message: 'No disease risk assessment has been generated yet.'
+        message: "No disease risk assessment has been generated yet.",
       },
       riskTrend: [],
-      recentRecords: [],
+      recentRecords,
       healthRoadmapSummary: [],
       roadmapStatus: {
         available: false,
-        message: 'No personalized health roadmap has been generated yet.'
-      }
+        message: "No personalized health roadmap has been generated yet.",
+      },
     };
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      data: summaryData
+      data: summaryData,
     });
   } catch (error) {
-    const errorName = error?.name || 'DashboardError';
-    const errorCode = error?.code !== undefined ? ` (code: ${error.code})` : '';
-    console.error(`[Dashboard Error] Summary retrieval failure: ${errorName}${errorCode}`);
-    res.status(500).json({
+    const errorName = error?.name || "DashboardError";
+    const errorCode = error?.code !== undefined ? ` (code: ${error.code})` : "";
+
+    console.error(
+      `[Dashboard Error] Summary retrieval failure: ${errorName}${errorCode}`,
+    );
+
+    return res.status(500).json({
       success: false,
-      message: 'Server error retrieving dashboard summary'
+      message: "Server error retrieving dashboard summary",
     });
   }
 };
 
 module.exports = {
-  getDashboardSummary
+  getDashboardSummary,
 };

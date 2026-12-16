@@ -22,6 +22,8 @@ const { summarizeAnalyses } = require('../../services/ddi/prescriptionAnalysis')
 let otherUser, otherToken;
 let server, baseUrl, token, testUser, medicines, baseline, originalCollections, logSpy;
 let monitoredClient;
+let originalJwtSecret;
+let jwtSecretOverridden = false;
 let requestCount = 0;
 const audit = [];
 const writes = [];
@@ -63,7 +65,12 @@ async function request(route, { method = 'GET', body, raw, auth = token, content
 }
 
 before(async () => {
-  getJwtSecret(); // The test environment must supply this; never load a credential file.
+  if (process.env.JWT_SECRET === undefined) {
+    originalJwtSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
+    jwtSecretOverridden = true;
+  }
+  getJwtSecret();
   await connectTestDatabase({ monitorCommands: true });
   originalCollections = Object.keys(await collectionCounts());
   medicines = await Medicine.find().sort({ _id: 1 }).lean();
@@ -130,6 +137,11 @@ after(async () => {
       console.log('API_TEST_FIXTURE_CLEANUP', 'PASS');
     }
     await mongoose.disconnect();
+    if (jwtSecretOverridden) {
+      if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = originalJwtSecret;
+      jwtSecretOverridden = false;
+    }
   }
 });
 

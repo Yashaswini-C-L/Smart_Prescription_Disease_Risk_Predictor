@@ -14,11 +14,17 @@ const labels = levels.map(s => s[0].toUpperCase() + s.slice(1));
 
 function snapshot(audit = false) {
   const medicines = new Map(), pairs = new Map(), hashes = [];
-  let total = 0, invalid = 0;
-  if (audit) appendFileSync(log, JSON.stringify({ run: new Date() }) + '\n');
+  let total = 0, invalid = 0, auditHeaderWritten = false;
+  const writeAuditHeader = () => {
+    if (audit && !auditHeaderWritten) {
+      appendFileSync(log, JSON.stringify({ run: new Date() }) + '\n');
+      auditHeaderWritten = true;
+    }
+  };
   for (const code of 'ABDHLPRV') {
     const file = 'ddinter_downloads_code_' + code + '.csv';
     const bytes = readFileSync(new URL('raw/ddinter/' + file, data));
+    writeAuditHeader();
     hashes.push(hash(bytes));
     let rows;
     try {

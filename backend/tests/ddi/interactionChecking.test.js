@@ -37,9 +37,11 @@ before(async () => {
 
 after(async () => {
   try {
-    assert.equal(await Medicine.countDocuments(), 1939);
-    assert.equal(await DrugInteraction.countDocuments(), 160235);
-    assert.deepEqual(await collectionNames(), originalCollections);
+    if (originalCollections !== undefined) {
+      assert.equal(await Medicine.countDocuments(), 1939);
+      assert.equal(await DrugInteraction.countDocuments(), 160235);
+      assert.deepEqual(await collectionNames(), originalCollections);
+    }
   } finally {
     await mongoose.disconnect();
   }

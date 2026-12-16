@@ -63,6 +63,8 @@ data/.ddi-mongo/
 **/.env
 uploads/
 **/uploads/
-frontend/dist-ddi/
-frontend/build/
-frontend/coverage/
+
+# Uploaded medical documents
+backend/uploads/*
+!backend/uploads/
+!backend/uploads/.gitkeep
