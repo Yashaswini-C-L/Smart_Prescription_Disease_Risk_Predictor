@@ -1,23 +1,29 @@
-# Member 3 handoff — Task 11
+# Member 3 handoff — saved prescription analysis
 
-Team main f3871d1 was merged. The application router, scoped adapter, protected page and sidebar are already wired. The data source reads Member 2’s MedicalRecord directly. The only outstanding UI integration is the dashboard.
+Team main f3871d1 was merged. The application router, scoped adapter, protected page and sidebar are already wired. The data source reads Member 2’s MedicalRecord directly. The dashboard now displays the selected profile’s interaction summary.
 
 Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
 
 The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
 
-## Dashboard change for Member 1
+## Dashboard integration
 
-The team controller still sets `stats.drugInteractionsDetected` to 0 and Dashboard.jsx displays that placeholder under “Active Interactions”. It cannot indicate a completed check. Remove that tile in the dashboard and render this component once within AuthProvider and PatientProvider:
+`frontend/src/pages/Dashboard.jsx` renders one `<InteractionSummaryCard />` beneath the three remaining statistics. The old “Active Interactions” tile was removed. The dashboard controller still returns a fixed zero in `stats.drugInteractionsDetected`. The UI ignores this field.
 
-```jsx
-import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
+The card uses the authenticated client to request `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>`. It resets on account or profile changes and cancels the previous request. The summary covers the latest 20 saved prescriptions and shows the total available. The protected `/interactions` page uses the same component with `showPrescriptions` for paginated details. No additional dashboard request or mount is needed.
 
-// Inside Dashboard's existing layout
-<InteractionSummaryCard />
-```
+### Local dashboard verification
 
-The card already calls `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>` through the existing authenticated client. Do not call the endpoint twice. Profile changes reset the card and cancel the prior request. Keep empty, unavailable and loading states distinct. The card labels the recent window and total. Link to `/interactions` for full history if needed. Verify a profile switch and an unavailable dataset after dashboard integration. No change to Member 1's dashboard or its controller was made in Task 11.
+The production build compiled and all 103 frontend tests passed across 14 suites. The dashboard regression tests cover the selected profile, missing profile and empty state. The account reactivation test checks its own status banner while the card announces its loading state independently.
+
+Chromium 149 and Firefox 151 each passed at 360, 768 and 1280 px using the production build, Express and local MongoDB. The temporary records used a major pair from the local DDInter catalog.
+
+| Profile scenario | Dashboard and interaction page |
+| --- | --- |
+| Both medicines in one prescription | 1 analyzed, 1 with interactions, 0 unchecked, 1 major interaction |
+| Same medicines split between two prescriptions | 0 analyzed, 0 with interactions, 2 unchecked |
+
+Switching back restored the first profile’s counts. The lab report was excluded. Neither screen overflowed horizontally. Chromium also showed the empty state before records were added. The temporary account, two profiles and four records were removed. No shared database was used.
 
 ## Task 11 verification — 17 December 2026
 
@@ -30,7 +36,7 @@ The card already calls `GET /api/interactions/summary?patientProfileId=<selected
 | Chromium 149 | Pass | Pass | Pass |
 | Firefox 151 | Pass | Pass | Pass |
 
-Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. The dashboard tile remains pending.
+Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. The later dashboard checks are recorded under [Dashboard integration](#dashboard-integration).
 
 ## Environment and setup
 
@@ -129,4 +135,4 @@ Local-only backend/dev/ddiLocal.js, ddiDemoSource.js, ddiServer.js, ddiToken.js 
 
 ## Release decisions
 
-Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Firefox and Chromium passed the Task 10B local checks. Safari and assistive-technology checks remain open. Verify dashboard integration before release.
+Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Firefox and Chromium passed the Task 10B local checks. Safari and assistive-technology checks remain open. After deployment, confirm the selected profile’s dashboard counts agree with the interaction page and verify the unavailable-catalog state in a test environment.

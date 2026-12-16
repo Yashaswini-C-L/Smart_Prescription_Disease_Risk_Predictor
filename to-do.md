@@ -4,25 +4,17 @@
 
 - [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
 - [x] Read saved prescriptions through GET /api/interactions/prescriptions and GET /api/interactions/summary with patientProfileId. Full history uses pages of up to 20. Summary covers the latest 20 and states the total.
-- [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Backend 171/171, frontend 102/102, production build passed.
-- [ ] Member 1 to replace the dashboard placeholder and test it. No new result collection or migration.
+- [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Task 11 backend tests passed 171/171.
+- [x] Replace the dashboard placeholder with `InteractionSummaryCard`. The production build and all 103 frontend tests passed across 14 suites.
+- [x] Compare the dashboard with `/interactions` before and after switching profiles in Chromium and Firefox at 360, 768 and 1280 px.
 
 Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
 
 The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
 
-## Dashboard change for Member 1
+## Dashboard integration
 
-The team controller still sets `stats.drugInteractionsDetected` to 0 and Dashboard.jsx displays that placeholder under “Active Interactions”. It cannot indicate a completed check. Remove that tile in the dashboard and render this component once within AuthProvider and PatientProvider:
-
-```jsx
-import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
-
-// Inside Dashboard's existing layout
-<InteractionSummaryCard />
-```
-
-The card already calls `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>` through the existing authenticated client. Do not call the endpoint twice. Profile changes reset the card and cancel the prior request. Keep empty, unavailable and loading states distinct. The card labels the recent window and total. Link to `/interactions` for full history if needed. Verify a profile switch and an unavailable dataset after dashboard integration. No change to Member 1's dashboard or its controller was made in Task 11.
+The dashboard and interaction page use the same profile-scoped summary for the latest 20 saved prescriptions. The interaction page also provides paginated history. The dashboard ignores the legacy fixed-zero counter. No additional dashboard mount, collection or migration is needed. See [dashboard verification](docs/ddi/12-handoff.md#dashboard-integration).
 
 ## One-time shared database import (one person, once)
 
@@ -38,7 +30,7 @@ The card already calls `GET /api/interactions/summary?patientProfileId=<selected
 
 See [the handoff](docs/ddi/12-handoff.md) for environment settings and test commands. Use the integrated React app and the Express server with a dedicated local database. Use the Family Management selector before checking prescriptions. Never use shared credentials for tests.
 
-Member 2's MedicalRecord contract is now connected. Preserve accountOwnerId, patientProfileId, prescription record type, date and medicines[].name. Coordinate any eligibility changes with Member 3. Re-run the full test suites, verify the dashboard after Member 1's change and review dependency audit findings before deployment.
+Member 2's MedicalRecord contract is now connected. Preserve accountOwnerId, patientProfileId, prescription record type, date and medicines[].name. Coordinate any eligibility changes with Member 3. Before deployment, confirm the shared DDInter import and verification with the team, review dependency audit findings and repeat the dashboard profile-switch check in the target environment.
 
 ## SRS status (Module 3 only)
 
