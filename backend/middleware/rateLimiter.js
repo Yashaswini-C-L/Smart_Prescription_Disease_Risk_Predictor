@@ -82,9 +82,30 @@ const apiLimiter = createRateLimiter({
   message: 'Too many requests sent to the API. Please slow down.'
 });
 
+const deleteAccountLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,                   // 5 account deletion attempts per 15 min per IP
+  message: 'Too many account deletion attempts. Please wait 15 minutes before trying again.'
+});
+
+const archiveAccountLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,                   // 5 account archival attempts per 15 min per IP
+  message: 'Too many account archive attempts. Please wait 15 minutes before trying again.'
+});
+
+const reactivateAccountLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,                   // 5 account reactivation attempts per 15 min per IP
+  message: 'Too many account reactivation attempts. Please wait 15 minutes before trying again.'
+});
+
 module.exports = {
   createRateLimiter,
   loginLimiter,
   registerLimiter,
-  apiLimiter
+  apiLimiter,
+  deleteAccountLimiter,
+  archiveAccountLimiter,
+  reactivateAccountLimiter
 };

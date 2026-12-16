@@ -523,49 +523,117 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
   it('aggregates prescription, lab report, and medication counts into dashboard summary', async () => {
     const origReadyDesc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
     const origFind = MedicalRecord.find;
+    const findFilters = [];
 
     Object.defineProperty(mongoose.connection, 'readyState', {
       configurable: true,
       get: () => 1
     });
 
-    MedicalRecord.find = () => ({
-      sort: () => ({
-        select: () => ({
-          lean: async () => [
-            {
-              _id: '673d0a000000000000000001',
-              recordType: 'prescription',
-              title: 'Endocrinology Rx',
-              recordDate: '2026-11-20T00:00:00.000Z',
-              medicines: [{ name: 'Metformin' }, { name: 'Aspirin' }]
-            },
-            {
-              _id: '673d0a000000000000000002',
-              recordType: 'lab_report',
-              title: 'HbA1c Blood Panel',
-              recordDate: '2026-11-18T00:00:00.000Z',
-              medicines: []
-            }
-          ]
+    MedicalRecord.find = (filter) => {
+      findFilters.push(filter);
+      return {
+        sort: () => ({
+          select: () => ({
+            lean: async () => [
+              {
+                _id: '673d0a000000000000000001',
+                recordType: 'prescription',
+                title: 'Endocrinology Rx 1',
+                recordDate: '2026-11-20T00:00:00.000Z',
+                medicines: [{ name: 'Metformin' }, { name: 'Aspirin' }]
+              },
+              {
+                _id: '673d0a000000000000000002',
+                recordType: 'lab_report',
+                title: 'HbA1c Blood Panel',
+                recordDate: '2026-11-18T00:00:00.000Z',
+                medicines: []
+              },
+              {
+                _id: '673d0a000000000000000003',
+                recordType: 'prescription',
+                title: 'Endocrinology Rx 2',
+                recordDate: '2026-11-15T00:00:00.000Z',
+                medicines: [{ name: 'metformin' }, { name: 'Losartan' }]
+              },
+              {
+                _id: '673d0a000000000000000004',
+                recordType: 'lab_report',
+                title: 'Lipid Profile',
+                recordDate: '2026-11-10T00:00:00.000Z',
+                medicines: []
+              },
+              {
+                _id: '673d0a000000000000000005',
+                recordType: 'prescription',
+                title: 'Cardiology Follow-up',
+                recordDate: '2026-11-05T00:00:00.000Z',
+                medicines: [{ name: 'ASPIRIN' }]
+              },
+              {
+                _id: '673d0a000000000000000006',
+                recordType: 'lab_report',
+                title: 'Older Kidney Panel',
+                recordDate: '2026-11-01T00:00:00.000Z',
+                medicines: []
+              }
+            ]
+          })
         })
-      })
-    });
+      };
+    };
+
+    const ownerId = '673cf9010000000000000001';
 
     try {
-      const { req, res } = mockReqRes({ user: { _id: '673cf9010000000000000001', name: 'Patient', email: 'p@example.com' } });
+      const { req, res } = mockReqRes({
+        user: { _id: ownerId, name: 'Patient', email: 'p@example.com' }
+      });
+      req.patientProfile = {
+        _id: '673cf9010000000000000051',
+        accountOwnerId: ownerId,
+        name: 'Patient',
+        relationship: 'self',
+        isActive: true
+      };
       await getDashboardSummary(req, res);
       assert.strictEqual(res.statusCode, 200);
-      assert.strictEqual(res.jsonData.data.stats.totalPrescriptions, 1);
-      assert.strictEqual(res.jsonData.data.stats.totalLabReports, 1);
-      assert.strictEqual(res.jsonData.data.stats.activeMedicationsCount, 2);
-      assert.strictEqual(res.jsonData.data.recentRecords.length, 2);
+      assert.strictEqual(findFilters.length, 1);
+      assert.deepStrictEqual(findFilters[0], { userId: ownerId });
+      assert.strictEqual(res.jsonData.data.stats.totalPrescriptions, 3);
+      assert.strictEqual(res.jsonData.data.stats.totalLabReports, 3);
+      // Case-insensitive deduplication across Metformin/metformin, Aspirin/ASPIRIN, Losartan -> 3 unique active meds
+      assert.strictEqual(res.jsonData.data.stats.activeMedicationsCount, 3);
+      assert.strictEqual(res.jsonData.data.recentRecords.length, 5);
       assert.strictEqual(res.jsonData.data.latestAssessment, null);
+
+      // Non-self family profiles must not query or leak owner-scoped records before MedicalRecord supports patientProfileId
+      const familyReqRes = mockReqRes({
+        user: { _id: ownerId, name: 'Patient', email: 'p@example.com' }
+      });
+      familyReqRes.req.patientProfile = {
+        _id: '673cf9010000000000000052',
+        accountOwnerId: ownerId,
+        name: 'Daughter',
+        relationship: 'daughter',
+        isActive: true
+      };
+      await getDashboardSummary(familyReqRes.req, familyReqRes.res);
+      assert.strictEqual(familyReqRes.res.statusCode, 200);
+      assert.strictEqual(findFilters.length, 1);
+      assert.strictEqual(familyReqRes.res.jsonData.data.stats.totalPrescriptions, 0);
+      assert.strictEqual(familyReqRes.res.jsonData.data.stats.totalLabReports, 0);
+      assert.strictEqual(familyReqRes.res.jsonData.data.stats.activeMedicationsCount, 0);
+      assert.deepStrictEqual(familyReqRes.res.jsonData.data.recentRecords, []);
     } finally {
       MedicalRecord.find = origFind;
       if (origReadyDesc) {
         Object.defineProperty(mongoose.connection, 'readyState', origReadyDesc);
+      } else {
+        delete mongoose.connection.readyState;
       }
     }
+    assert.strictEqual(mongoose.connection.readyState, 0);
   });
 });

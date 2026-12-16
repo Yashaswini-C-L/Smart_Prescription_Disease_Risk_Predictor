@@ -1,0 +1,418 @@
+{
+  "date": "2026-12-15",
+  "baselineCommit": "3d10d28",
+  "fixCommit": "310385a",
+  "retryPolicy": "No retries; every full-suite run counted independently",
+  "baselineFilesChangedDuringBefore": false,
+  "phases": {
+    "before": {
+      "command": "react-scripts test --watchAll=false --runInBand --silent --json --outputFile <per-run>",
+      "runs": [
+        {
+          "run": 1,
+          "exit": 0,
+          "milliseconds": 19417,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 2,
+          "exit": 0,
+          "milliseconds": 19318,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 3,
+          "exit": 0,
+          "milliseconds": 26642,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 4,
+          "exit": 0,
+          "milliseconds": 18934,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 5,
+          "exit": 0,
+          "milliseconds": 20711,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 6,
+          "exit": 0,
+          "milliseconds": 18226,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 7,
+          "exit": 0,
+          "milliseconds": 20771,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 8,
+          "exit": 0,
+          "milliseconds": 22883,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 9,
+          "exit": 0,
+          "milliseconds": 18793,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 10,
+          "exit": 0,
+          "milliseconds": 19807,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 11,
+          "exit": 0,
+          "milliseconds": 17721,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 12,
+          "exit": 0,
+          "milliseconds": 18178,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 13,
+          "exit": 0,
+          "milliseconds": 17558,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 14,
+          "exit": 0,
+          "milliseconds": 18802,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 15,
+          "exit": 0,
+          "milliseconds": 18636,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 16,
+          "exit": 0,
+          "milliseconds": 19689,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 17,
+          "exit": 0,
+          "milliseconds": 21351,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 18,
+          "exit": 0,
+          "milliseconds": 17671,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 19,
+          "exit": 0,
+          "milliseconds": 21092,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 20,
+          "exit": 0,
+          "milliseconds": 17841,
+          "passed": 84,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        }
+      ],
+      "summary": {
+        "runs": 20,
+        "passedRuns": 20,
+        "failedRuns": 0,
+        "totalMilliseconds": 394041,
+        "minMilliseconds": 17558,
+        "maxMilliseconds": 26642
+      }
+    },
+    "after": {
+      "command": "react-scripts test --watchAll=false --runInBand --silent --json --outputFile <per-run>",
+      "runs": [
+        {
+          "run": 1,
+          "exit": 0,
+          "milliseconds": 30503,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 2,
+          "exit": 0,
+          "milliseconds": 29132,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 3,
+          "exit": 0,
+          "milliseconds": 23536,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 4,
+          "exit": 0,
+          "milliseconds": 26765,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 5,
+          "exit": 0,
+          "milliseconds": 19955,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 6,
+          "exit": 0,
+          "milliseconds": 21427,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 7,
+          "exit": 0,
+          "milliseconds": 19481,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 8,
+          "exit": 0,
+          "milliseconds": 19938,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 9,
+          "exit": 0,
+          "milliseconds": 23670,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 10,
+          "exit": 0,
+          "milliseconds": 20422,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 11,
+          "exit": 0,
+          "milliseconds": 24789,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 12,
+          "exit": 0,
+          "milliseconds": 19698,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 13,
+          "exit": 0,
+          "milliseconds": 20266,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 14,
+          "exit": 0,
+          "milliseconds": 19521,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 15,
+          "exit": 0,
+          "milliseconds": 24304,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 16,
+          "exit": 0,
+          "milliseconds": 19879,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 17,
+          "exit": 0,
+          "milliseconds": 21326,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 18,
+          "exit": 0,
+          "milliseconds": 22101,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 19,
+          "exit": 0,
+          "milliseconds": 26921,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        },
+        {
+          "run": 20,
+          "exit": 0,
+          "milliseconds": 19582,
+          "passed": 85,
+          "failed": 0,
+          "suites": 13,
+          "failures": []
+        }
+      ],
+      "summary": {
+        "runs": 20,
+        "passedRuns": 20,
+        "failedRuns": 0,
+        "totalMilliseconds": 453216,
+        "minMilliseconds": 19481,
+        "maxMilliseconds": 30503
+      }
+    }
+  },
+  "diagnostic": {
+    "before": {
+      "passed": 0,
+      "failed": 1,
+      "tests": [
+        {
+          "name": "diagnostic: existing chip does not prove duplicate resolution finished",
+          "status": "failed"
+        }
+      ]
+    },
+    "after": {
+      "passed": 1,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "diagnostic: existing chip does not prove duplicate resolution finished",
+          "status": "passed"
+        }
+      ]
+    }
+  },
+  "limitation": "Task 8 original assertion unavailable; controlled reproduction establishes a helper race but cannot prove it was the sole historical cause."
+}

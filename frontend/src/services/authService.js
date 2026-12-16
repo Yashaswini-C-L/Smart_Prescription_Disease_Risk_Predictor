@@ -32,9 +32,41 @@ export const authService = {
     return res.data;
   },
 
+  deleteAccount: async ({ currentPassword, confirmation }) => {
+    const res = await api.delete('/auth/account', {
+      data: { currentPassword, confirmation }
+    });
+    if (res.data?.success) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      localStorage.removeItem('selectedPatientProfileId');
+    }
+    return res.data;
+  },
+
+  archiveAccount: async ({ currentPassword }) => {
+    const res = await api.patch('/auth/archive-account', { currentPassword });
+    if (res.data?.success) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      localStorage.removeItem('selectedPatientProfileId');
+    }
+    return res.data;
+  },
+
+  reactivateAccount: async ({ email, password }) => {
+    const res = await api.post('/auth/reactivate-account', { email, password });
+    if (res.data?.data?.token) {
+      localStorage.setItem('token', res.data.data.token);
+      localStorage.setItem('user', JSON.stringify(res.data.data.user));
+    }
+    return res.data;
+  },
+
   logout: () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    localStorage.removeItem('selectedPatientProfileId');
   },
 
   getCurrentUser: () => {
@@ -52,8 +84,15 @@ export const authService = {
 };
 
 export const dashboardService = {
-  getSummary: async () => {
-    const res = await api.get('/dashboard/summary');
+  getSummary: async (patientProfileId, { signal } = {}) => {
+    if (!patientProfileId) {
+      throw new Error('Selected patient profile ID is required to load dashboard summary');
+    }
+
+    const res = await api.get('/dashboard/summary', {
+      params: { patientProfileId },
+      ...(signal ? { signal } : {})
+    });
     return res.data;
   }
 };

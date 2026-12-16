@@ -1,8 +1,10 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './services/AuthContext';
+import { PatientProvider } from './services/PatientContext';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
+import FamilyManagement from './pages/FamilyManagement';
 import Profile from './pages/Profile';
 import MedicalTimeline from './pages/MedicalTimeline';
 import UploadPrescription from './pages/UploadPrescription';
@@ -43,23 +45,25 @@ const ModulePlaceholder = ({ title, member, description }) => (
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          {/* Public Auth Routes */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+      <PatientProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public Auth Routes */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
 
-          {/* Protected Application Routes */}
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Layout />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<Dashboard />} />
-            <Route path="profile" element={<Profile />} />
+            {/* Protected Application Routes */}
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Dashboard />} />
+              <Route path="family" element={<FamilyManagement />} />
+              <Route path="profile" element={<Profile />} />
 
             {/* Member 2: Medical Record Management */}
             <Route path="timeline" element={<MedicalTimeline />} />
@@ -100,10 +104,11 @@ function App() {
             />
           </Route>
 
-          {/* Catch all */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
+            {/* Catch all */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </PatientProvider>
     </AuthProvider>
   );
 }

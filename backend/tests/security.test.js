@@ -30,6 +30,7 @@ const {
   JWT_CONFIG
 } = require('../config/jwtConfig');
 const User = require('../models/User');
+const PatientProfile = require('../models/PatientProfile');
 
 // Safe, ephemeral 64-character test secret for test suite execution
 const VALID_TEST_SECRET = 'c9a8f2e1d7b6a5c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0';
@@ -598,8 +599,8 @@ describe('5. Express Server Security Controls', () => {
     assert.strictEqual(req.params['bad.key'], undefined);
   });
 
-  it('rejects unsupported or unused HTTP methods (TRACE, PATCH) with 405 Method Not Allowed', () => {
-    for (const method of ['TRACE', 'PATCH']) {
+  it('rejects unsupported HTTP methods (TRACE, CONNECT) with 405 and allows PATCH', () => {
+    for (const method of ['TRACE', 'CONNECT']) {
       const { req, res, next, getNextCalled } = mockReqRes({ method });
 
       methodFilter(req, res, next);
@@ -607,6 +608,10 @@ describe('5. Express Server Security Controls', () => {
       assert.strictEqual(res.statusCode, 405);
       assert.match(res.jsonData.message, /not supported or allowed/);
     }
+
+    const patchReq = mockReqRes({ method: 'PATCH' });
+    methodFilter(patchReq.req, patchReq.res, patchReq.next);
+    assert.strictEqual(patchReq.getNextCalled(), true);
   });
 });
 
@@ -941,8 +946,10 @@ describe('9. Controller Auth, IDOR Isolation, Rate-Limit Spoofing & CORS Securit
     process.env.JWT_SECRET = VALID_TEST_SECRET;
     const originalFindOne = User.findOne;
     const originalCreate = User.create;
+    const originalProfileCreate = PatientProfile.create;
 
     let createdUserDoc = null;
+    let createdProfileDoc = null;
     User.findOne = async () => null;
     User.create = async (doc) => {
       createdUserDoc = doc;
@@ -952,6 +959,10 @@ describe('9. Controller Auth, IDOR Isolation, Rate-Limit Spoofing & CORS Securit
         email: doc.email,
         password: doc.password
       };
+    };
+    PatientProfile.create = async (doc) => {
+      createdProfileDoc = doc;
+      return { _id: '673cf9010000000000000011', ...doc };
     };
 
     try {
@@ -971,9 +982,13 @@ describe('9. Controller Auth, IDOR Isolation, Rate-Limit Spoofing & CORS Securit
       assert.ok(createdUserDoc.password.startsWith('$2a$12$') || createdUserDoc.password.startsWith('$2b$12$'));
       assert.strictEqual(bcrypt.getRounds(createdUserDoc.password), 12);
       assert.strictEqual(await bcrypt.compare('TestPassword123', createdUserDoc.password), true);
+      assert.strictEqual(createdProfileDoc.relationship, 'self');
+      assert.strictEqual(createdProfileDoc.name, 'Fictional Patient');
+      assert.strictEqual(createdProfileDoc.isActive, true);
     } finally {
       User.findOne = originalFindOne;
       User.create = originalCreate;
+      PatientProfile.create = originalProfileCreate;
       process.env.JWT_SECRET = originalEnvSecret;
     }
   });
@@ -1103,14 +1118,22 @@ describe('9. Controller Auth, IDOR Isolation, Rate-Limit Spoofing & CORS Securit
       assert.strictEqual(putReqRes.res.statusCode, 200);
       assert.strictEqual(queriedIds[1], authenticatedId);
 
-      // Dashboard summary also isolates to req.user._id
+      // Dashboard summary isolates to authenticated req.user._id and resolved req.patientProfile
       const dashReqRes = mockReqRes({
         user: { _id: authenticatedId, name: 'Owner', email: 'owner@example.com' },
         query: { userId: victimId }
       });
+      dashReqRes.req.patientProfile = {
+        _id: '673cf9010000000000000051',
+        accountOwnerId: authenticatedId,
+        name: 'Owner Self',
+        relationship: 'self',
+        isActive: true
+      };
       await getDashboardSummary(dashReqRes.req, dashReqRes.res);
       assert.strictEqual(dashReqRes.res.statusCode, 200);
       assert.strictEqual(dashReqRes.res.jsonData.data.user.id, authenticatedId);
+      assert.strictEqual(dashReqRes.res.jsonData.data.patient._id, '673cf9010000000000000051');
     } finally {
       User.findById = originalFindById;
     }
@@ -1241,26 +1264,38 @@ describe('10. Bcrypt 72-Byte UTF-8 Password Limit & Unfabricated Dashboard State
     assert.strictEqual(loginReq.getNextCalled(), true);
   });
 
-  it('dashboard summary returns explicit unavailable states and real user profile summary without fabricated risk or roadmap', async () => {
+  it('dashboard summary returns explicit unavailable states and verified PatientProfile summary without fabricated risk or roadmap', async () => {
     const { req, res } = mockReqRes({
       user: {
         _id: '673cf9010000000000000001',
-        name: 'Fictional Patient',
+        name: 'Account Owner',
         email: 'patient@example.com',
-        age: 42,
-        gender: 'female',
-        bloodGroup: 'A+',
-        allergies: ['Penicillin'],
-        chronicConditions: ['Hypertension']
+        age: 60
       }
     });
+    req.patientProfile = {
+      _id: '673cf9010000000000000010',
+      accountOwnerId: '673cf9010000000000000001',
+      name: 'Fictional Patient',
+      relationship: 'daughter',
+      age: 42,
+      dateOfBirth: '1984-02-15T00:00:00.000Z',
+      gender: 'female',
+      bloodGroup: 'A+',
+      allergies: ['Penicillin'],
+      chronicConditions: ['Hypertension']
+    };
 
     await getDashboardSummary(req, res);
     assert.strictEqual(res.statusCode, 200);
     assert.strictEqual(res.jsonData.success, true);
-    assert.strictEqual(res.jsonData.data.user.age, 42);
-    assert.strictEqual(res.jsonData.data.user.bloodGroup, 'A+');
-    assert.deepStrictEqual(res.jsonData.data.user.allergies, ['Penicillin']);
+    assert.strictEqual(res.jsonData.data.user.age, undefined);
+    assert.strictEqual(res.jsonData.data.patient._id, '673cf9010000000000000010');
+    assert.strictEqual(res.jsonData.data.patient.relationship, 'daughter');
+    assert.strictEqual(res.jsonData.data.patient.age, 42);
+    assert.strictEqual(res.jsonData.data.patient.bloodGroup, 'A+');
+    assert.deepStrictEqual(res.jsonData.data.patient.allergies, ['Penicillin']);
+    assert.deepStrictEqual(res.jsonData.data.patient.chronicConditions, ['Hypertension']);
     assert.strictEqual(res.jsonData.data.latestAssessment, null);
     assert.strictEqual(res.jsonData.data.assessmentStatus.available, false);
     assert.match(res.jsonData.data.assessmentStatus.message, /no disease risk assessment/i);

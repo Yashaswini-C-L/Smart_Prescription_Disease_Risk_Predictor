@@ -56,6 +56,15 @@ ml-service/models/*.pkl
 .DS_Store
 Thumbs.db
 
+# Module 3
+data/raw/
+data/import-skipped.log
+data/.ddi-mongo/
+**/.env
+uploads/
+**/uploads/
+
 # Uploaded medical documents
 backend/uploads/*
+!backend/uploads/
 !backend/uploads/.gitkeep

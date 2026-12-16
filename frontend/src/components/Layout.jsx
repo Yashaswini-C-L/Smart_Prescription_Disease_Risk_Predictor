@@ -5,6 +5,7 @@ import Navbar from './Navbar';
 
 const ROUTE_TITLE_CONFIG = [
   { path: '/', title: 'Patient Dashboard' },
+  { path: '/family', title: 'Family Management' },
   { path: '/profile', title: 'Patient Profile' },
   { path: '/timeline', title: 'Medical Timeline & Records' },
   { path: '/timeline/upload-prescription', title: 'Upload Prescription' },
