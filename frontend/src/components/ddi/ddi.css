@@ -115,3 +115,5 @@
 .ddi-metrics dt { font-size:13px; color:#52635c; }
 .ddi-metrics dd { font-size:28px; font-weight:650; line-height:1.25; }
 .ddi-demo { background:#263b36; color:white; padding:10px 16px; border-radius:10px; text-align:center; }
+
+.ddi-history { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:14px; }

@@ -12,12 +12,12 @@ jest.mock('../services/PatientContext', () => ({ usePatient: jest.fn() }));
 
 jest.mock('../services/interactionService', () => ({
   ...jest.requireActual('../services/interactionService'),
-  interactionService: { summary: jest.fn(), search: jest.fn(), resolve: jest.fn(), check: jest.fn(), meta: jest.fn() }
+  interactionService: { summary: jest.fn(), prescriptions: jest.fn(), search: jest.fn(), resolve: jest.fn(), check: jest.fn(), meta: jest.fn() }
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
-  usePatient.mockReturnValue({});
+  usePatient.mockReturnValue({ selectedPatient: { _id: 'self', relationship: 'self' } });
   interactionService.meta.mockResolvedValue(fixture.meta);
   interactionService.search.mockResolvedValue(fixture.search);
   interactionService.resolve.mockImplementation(async ([name]) => {
@@ -34,12 +34,14 @@ afterEach(() => { cleanup(); jest.restoreAllMocks(); jest.useRealTimers(); });
 const input = () => screen.getByRole('combobox', { name: 'Generic medicine name' });
 
 async function add(name) {
-  fireEvent.change(input(), { target: { value: name } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
+  const picker = within(screen.getByRole('form', { name: 'Add a medicine' }));
+  fireEvent.change(picker.getByRole('combobox', { name: 'Generic medicine name' }), { target: { value: name } });
+  fireEvent.click(picker.getByRole('button', { name: 'Add name', exact: true }));
   // A duplicate's chip already exists. Wait for this request to finish before
   // treating that chip as evidence of a completed addition or checking notices.
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Resolving…', exact: true })).not.toBeInTheDocument());
-  await screen.findByRole('button', { name: `Remove ${name}`, exact: true });
+  await waitFor(() => expect(picker.queryByRole('button', { name: 'Resolving…', exact: true })).not.toBeInTheDocument());
+  const remove = await screen.findByLabelText('Remove ' + name, { selector: 'button', exact: true });
+  expect(remove).toHaveAccessibleName('Remove ' + name);
 }
 
 async function choosePair(result) {
@@ -274,7 +276,7 @@ function snapshot() {
     medicinesInvolved: prescriptions[0].medicinesInvolved.slice(0, 1),
     notChecked: [fixture.suggestions.data.items[0]], interactions: [], message: 'Not enough medicines to compare.'
   });
-  return { data: { prescriptions, prescriptionsAnalyzed: 3, prescriptionsNotChecked: 1,
+  return { data: { prescriptions, totalPrescriptions: 4, boundedToLatest: 20, prescriptionsAnalyzed: 3, prescriptionsNotChecked: 1,
     prescriptionsWithInteractions: 2, highestSeverity: 'major',
     severityTotals: { major: 1, moderate: 0, minor: 0, unknown: 1 } }, disclaimer: DISCLAIMER };
 }
@@ -282,7 +284,7 @@ function snapshot() {
 test('prescription view has no catalog, isolates cards and displays all outcomes', async () => {
   interactionService.summary.mockResolvedValue(snapshot());
   render(<DrugInteractions />);
-  expect(screen.getByText('Checking current prescriptions…')).toBeVisible();
+  expect(screen.getByText('Checking saved prescriptions…')).toBeVisible();
   const cards = await screen.findAllByRole('article');
   expect(cards).toHaveLength(4);
   expect(screen.queryByRole('combobox')).toBeNull();
@@ -302,22 +304,54 @@ test('dashboard card shows counts without medicine cards and hides self data on 
   expect(await screen.findByText('With interactions')).toBeVisible();
   expect(screen.getByText('2')).toBeVisible();
   expect(screen.queryByRole('article')).toBeNull();
-  usePatient.mockReturnValue({ selectedPatient: { relationship: 'parent' } });
+  usePatient.mockReturnValue({ selectedPatient: { _id: 'family', relationship: 'parent' } });
+  interactionService.summary.mockResolvedValueOnce({ data: { prescriptions: [] } });
   view.rerender(<InteractionSummaryCard />);
-  expect(screen.getByText(/only for your own profile/)).toBeVisible();
+  expect(await screen.findByText('No saved prescriptions found for this patient profile.')).toBeVisible();
   expect(screen.queryByText('With interactions')).toBeNull();
-  expect(interactionService.summary).toHaveBeenCalledTimes(1);
+  expect(interactionService.summary.mock.calls.map(call => call[0])).toEqual(['self', 'family']);
 });
 
 test.each([
-  [{ response: { status: 503 } }, 'Prescription records are not available yet.'],
   [{ response: { status: 500 } }, 'The interaction service is unavailable. Please try again.'],
   [new Error('Network Error'), 'Unable to reach the interaction service. Check your connection and try again.']
 ])('failure is distinct from a successful empty retry (%#)', async (failure, message) => {
   interactionService.summary.mockRejectedValueOnce(failure).mockResolvedValueOnce({ data: { prescriptions: [] } });
   render(<DrugInteractions />);
   expect(await screen.findByText(message)).toBeVisible();
-  expect(screen.queryByText('No current prescriptions.')).toBeNull();
+  expect(screen.queryByText('No saved prescriptions found for this patient profile.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByText('No current prescriptions.')).toBeVisible();
+  expect(await screen.findByText('No saved prescriptions found for this patient profile.')).toBeVisible();
+});
+
+test('no profile means no prescription request', () => {
+  usePatient.mockReturnValue({ selectedPatient: null });
+  render(<InteractionSummaryCard />);
+  expect(screen.getByText(/Select a patient/)).toBeVisible();
+  expect(interactionService.summary).not.toHaveBeenCalled();
+});
+
+test('an unavailable reference is not a zero or empty state', async () => {
+  interactionService.summary.mockResolvedValueOnce({ data: { analysisStatus: 'unavailable', prescriptions: [] } });
+  render(<InteractionSummaryCard />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Interaction reference data is unavailable.');
+  expect(screen.queryByText('With interactions')).toBeNull();
+});
+
+test('recent totals stay visible when paging through older saved prescriptions', async () => {
+  const recent = snapshot();
+  Object.assign(recent.data, { totalPrescriptions: 21, truncated: true });
+  interactionService.summary.mockResolvedValueOnce(recent);
+  interactionService.prescriptions.mockResolvedValueOnce({
+    data: { pagination: { totalPages: 2 }, prescriptions: recent.data.prescriptions.slice(-1) }
+  });
+  render(<DrugInteractions />);
+  expect(await screen.findByText('Interactions found in saved prescriptions')).toBeVisible();
+  expect(screen.getByText(/Based on saved prescriptions/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+  expect(await screen.findByRole('article', { name: 'Prescription 21' })).toBeVisible();
+  expect(interactionService.prescriptions).toHaveBeenCalledWith('self', 2, 20, expect.any(Object));
+  expect(screen.getByText(/Analyzed 3 of 21/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Newer' }));
+  expect(await screen.findByRole('article', { name: 'Prescription 1' })).toBeVisible();
 });

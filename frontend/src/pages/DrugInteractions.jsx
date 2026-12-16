@@ -16,7 +16,7 @@ export default function DrugInteractions() {
   return <div className="ddi-page">
     <header className="ddi-page-heading">
       <div>
-        <p className="ddi-eyebrow">CURRENT PRESCRIPTIONS</p>
+        <p className="ddi-eyebrow">SAVED PRESCRIPTIONS</p>
         <h1>Drug Interaction Check</h1>
         <p>Each prescription is checked separately. Interactions across different prescriptions are not detected.</p>
       </div>
