@@ -12,7 +12,7 @@ const text = Object.freeze({
   advice: 'Do not stop or change any medicine without professional advice.',
   noRecord: 'No interaction found in this database for this prescription',
   unknown: 'Recorded, severity not classified.',
-  insufficient: 'At least two distinct confirmed medicines are needed for this prescription.',
+  insufficient: 'Not enough medicines to compare.',
   excluded: 'Some medicines were not checked. Review the excluded entries.',
   tooMany: `Review required. This prescription exceeds the limit of ${MAX_MEDICINES} distinct medicines.`
 });

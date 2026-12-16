@@ -2,6 +2,37 @@ const Medicine = require('../models/Medicine');
 const standardization = require('../services/ddi/standardization');
 const interactions = require('../services/ddi/interactionChecking');
 
+const { analyzePrescriptions, summarizeAnalyses } = require('../services/ddi/prescriptionAnalysis');
+const { PrescriptionSourceNotConnectedError } = require('../services/ddi/prescriptionSource');
+
+const MAX_PRESCRIPTIONS = 20;
+
+function prescriptionController(getCurrentPrescriptions, summaryOnly = false) {
+  return async (req, res) => {
+    try {
+      if (Object.keys(req.query).length || req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0) {
+        invalid('This endpoint accepts no query parameters or request body.');
+      }
+      const records = await getCurrentPrescriptions(req.user._id);
+      if (!Array.isArray(records)) throw new TypeError('Invalid prescription source response');
+      if (records.length > MAX_PRESCRIPTIONS) {
+        return res.status(422).json({ success: false, message: 'More than 20 current prescriptions. No analysis performed.' });
+      }
+      const prescriptions = await analyzePrescriptions(records);
+      return res.json({
+        success: true,
+        message: prescriptions.length ? 'Prescription analysis completed.' : 'No current prescriptions.',
+        data: summaryOnly ? summarizeAnalyses(prescriptions) : { prescriptions }
+      });
+    } catch (error) {
+      if (error instanceof PrescriptionSourceNotConnectedError) {
+        return res.status(503).json({ success: false, message: 'Prescription records are not connected yet.' });
+      }
+      return handleError(res, error);
+    }
+  };
+}
+
 class InputError extends Error {}
 const invalid = message => { throw new InputError(message); };
 const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
@@ -133,4 +164,4 @@ const getMetadata = (req, res) => res.status(200).json({
   data: { ...interactions.getReferenceMetadata(), disclaimer: interactions.DISCLAIMER }
 });
 
-module.exports = { searchMedicines, resolveMedicines, checkInteractions, getMetadata };
+module.exports = { prescriptionController, searchMedicines, resolveMedicines, checkInteractions, getMetadata };
