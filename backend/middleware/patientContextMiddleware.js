@@ -1,7 +1,14 @@
 const PatientProfile = require('../models/PatientProfile');
+const { safeUnlinkUpload } = require('./uploadMiddleware');
 
 // Strict 24-character hexadecimal regex for MongoDB ObjectId validation
 const OBJECT_ID_HEX_REGEX = /^[a-fA-F0-9]{24}$/;
+
+const cleanupUploadedFileOnFailure = async (req) => {
+  if (req?.file?.filename) {
+    await safeUnlinkUpload(req.file.filename);
+  }
+};
 
 /**
  * Resolves and validates the active PatientProfile for patient-scoped endpoints.
@@ -25,6 +32,7 @@ const resolvePatientContext =
     try {
       const accountOwnerId = req.user?._id || req.user?.id;
       if (!accountOwnerId) {
+        await cleanupUploadedFileOnFailure(req);
         return res.status(401).json({
           success: false,
           message: 'Not authorized'
@@ -44,6 +52,7 @@ const resolvePatientContext =
         rawPatientProfileId === ''
       ) {
         if (!allowDefaultSelfFallback) {
+          await cleanupUploadedFileOnFailure(req);
           return res.status(400).json({
             success: false,
             message: 'patientProfileId is required'
@@ -61,6 +70,7 @@ const resolvePatientContext =
           typeof rawPatientProfileId !== 'string' ||
           !OBJECT_ID_HEX_REGEX.test(rawPatientProfileId.trim())
         ) {
+          await cleanupUploadedFileOnFailure(req);
           return res.status(400).json({
             success: false,
             message: 'Invalid patient profile ID'
@@ -76,6 +86,7 @@ const resolvePatientContext =
       }
 
       if (!patientProfile) {
+        await cleanupUploadedFileOnFailure(req);
         return res.status(404).json({
           success: false,
           message: 'Patient profile not found'
@@ -86,6 +97,7 @@ const resolvePatientContext =
       req.patientProfile = patientProfile;
       return next();
     } catch (error) {
+      await cleanupUploadedFileOnFailure(req);
       const errorName = error?.name || 'PatientContextError';
       const errorCode = error?.code !== undefined ? ` (code: ${error.code})` : '';
       console.error(`[Patient Context Error] Resolution failure: ${errorName}${errorCode}`);

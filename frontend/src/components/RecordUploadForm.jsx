@@ -10,9 +10,17 @@ import {
   ArrowLeft,
   Calendar,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Users,
+  RefreshCw
 } from 'lucide-react';
+import { usePatient } from '../services/PatientContext';
 import { recordService } from '../services/recordService';
+
+const formatRelationship = (relationship) => {
+  if (!relationship || typeof relationship !== 'string') return 'Other';
+  return relationship.charAt(0).toUpperCase() + relationship.slice(1).toLowerCase();
+};
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_FILE_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
@@ -59,6 +67,13 @@ const WEEKDAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
  */
 const RecordUploadForm = ({ recordType }) => {
   const navigate = useNavigate();
+  const {
+    selectedPatientId,
+    selectedPatient,
+    loading: patientLoading,
+    error: patientError,
+    refreshPatients
+  } = usePatient() || {};
   const isPrescription = recordType === 'prescription';
 
   const [title, setTitle] = useState('');
@@ -77,6 +92,10 @@ const RecordUploadForm = ({ recordType }) => {
     return { year: parts.year, month: parts.month };
   });
   const calendarContainerRef = useRef(null);
+
+  useEffect(() => {
+    setFormError('');
+  }, [selectedPatientId]);
 
   useEffect(() => {
     if (!isCalendarOpen) return undefined;
@@ -159,6 +178,11 @@ const RecordUploadForm = ({ recordType }) => {
     e.preventDefault();
     setFormError('');
 
+    if (!selectedPatientId) {
+      setFormError('Please select an active patient profile before uploading a medical record.');
+      return;
+    }
+
     const trimmedTitle = title.trim();
     if (trimmedTitle.length < 2) {
       setFormError('Please enter a record title (at least 2 characters).');
@@ -171,6 +195,7 @@ const RecordUploadForm = ({ recordType }) => {
     }
 
     const payload = new FormData();
+    payload.append('patientProfileId', selectedPatientId);
     payload.append('recordType', recordType);
     payload.append('title', trimmedTitle);
     payload.append('recordDate', recordDate);
@@ -206,7 +231,7 @@ const RecordUploadForm = ({ recordType }) => {
 
     setIsSubmitting(true);
     try {
-      const res = await recordService.uploadRecord(payload);
+      const res = await recordService.uploadRecord(payload, selectedPatientId);
       if (res?.success) {
         navigate('/timeline', {
           state: {
@@ -225,6 +250,68 @@ const RecordUploadForm = ({ recordType }) => {
     }
   };
 
+  if (patientLoading) {
+    return (
+      <div
+        className="bg-white rounded-xl shadow-card border border-ivory-dark p-6 sm:p-8 text-center max-w-4xl mx-auto"
+        role="status"
+        aria-live="polite"
+      >
+        <p className="text-sm font-medium text-forest-dark">Loading patient profile...</p>
+      </div>
+    );
+  }
+
+  if (patientError && !selectedPatientId) {
+    return (
+      <div
+        className="bg-white rounded-xl shadow-card border border-red-200 p-6 sm:p-8 max-w-4xl mx-auto"
+        role="alert"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="text-sm font-semibold text-red-800">Unable to Upload Record</h1>
+              <p className="text-xs text-red-700 mt-1">{patientError}</p>
+            </div>
+          </div>
+          {typeof refreshPatients === 'function' && (
+            <button
+              type="button"
+              onClick={() => refreshPatients()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-forest text-white text-xs font-medium"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!selectedPatientId) {
+    return (
+      <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-6 sm:p-8 text-center max-w-4xl mx-auto">
+        <Users className="w-8 h-8 text-forest mx-auto mb-2" />
+        <h1 className="text-base font-semibold text-forest-dark">No Active Patient Profile Selected</h1>
+        <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+          Please select an active family profile in Family Management before uploading a prescription or lab report.
+        </p>
+        <Link
+          to="/family"
+          className="inline-flex items-center gap-2 mt-4 bg-forest hover:bg-forest-dark text-white font-medium text-xs sm:text-sm py-2 px-4 rounded-lg transition-colors"
+        >
+          <span>Go to Family Management</span>
+        </Link>
+      </div>
+    );
+  }
+
+  const activePatientName = selectedPatient?.name || 'Patient';
+  const activePatientRelationship = formatRelationship(selectedPatient?.relationship);
+
   return (
     <div className="space-y-4 sm:space-y-6 max-w-4xl mx-auto">
       {/* Header */}
@@ -234,27 +321,46 @@ const RecordUploadForm = ({ recordType }) => {
             {isPrescription ? <FileText className="w-5 h-5" /> : <FlaskConical className="w-5 h-5" />}
           </div>
           <div>
-            <span className="text-[11px] font-semibold text-sage uppercase tracking-wider">
-              Medical Record Management
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-sage uppercase tracking-wider">
+                Medical Record Management
+              </span>
+              <span
+                data-testid="upload-active-patient"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-light/30 border border-sage/60 text-forest-dark"
+              >
+                <Users className="w-3 h-3 text-forest" />
+                <span>
+                  Uploading for: {activePatientName} ({activePatientRelationship})
+                </span>
+              </span>
+            </div>
             <h1 className="text-lg sm:text-xl font-bold text-forest-dark mt-0.5">
               {isPrescription ? 'Upload Prescription' : 'Upload Laboratory Report'}
             </h1>
             <p className="text-xs text-gray-500 mt-1 leading-relaxed">
               {isPrescription
-                ? 'Upload a prescription document (PDF, JPG, PNG) and record disease and medication details.'
-                : 'Upload a diagnostic laboratory report (PDF, JPG, PNG) with the report date and clinical description.'}
+                ? `Upload a prescription document (PDF, JPG, PNG) and record disease and medication details for ${activePatientName}.`
+                : `Upload a diagnostic laboratory report (PDF, JPG, PNG) with the report date and clinical description for ${activePatientName}.`}
             </p>
           </div>
         </div>
 
-        <Link
-          to="/timeline"
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark min-h-[44px] shrink-0"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Timeline</span>
-        </Link>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <Link
+            to="/family"
+            className="inline-flex items-center justify-center px-3.5 py-2.5 rounded-lg bg-ivory-light hover:bg-ivory text-forest text-xs font-semibold border border-ivory-dark min-h-[44px]"
+          >
+            Switch Patient
+          </Link>
+          <Link
+            to="/timeline"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-ivory hover:bg-ivory-dark text-forest-dark text-xs font-semibold border border-ivory-dark min-h-[44px]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Timeline</span>
+          </Link>
+        </div>
       </div>
 
       {/* Form Card */}

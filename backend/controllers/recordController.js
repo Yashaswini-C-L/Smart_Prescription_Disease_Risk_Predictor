@@ -34,6 +34,11 @@ const sanitizeRecordResponse = (recordDoc) => {
   return plain;
 };
 
+const getScopedPatientContext = (req) => ({
+  accountOwnerId: req.accountOwnerId || req.user?._id || req.user?.id || null,
+  patientProfileId: req.patientProfile?._id || null
+});
+
 /**
  * Parses and validates medicines payload from JSON string or array.
  */
@@ -200,6 +205,23 @@ const createRecord = async (req, res) => {
   let storedGridFsId = null;
 
   try {
+    const { accountOwnerId, patientProfileId } = getScopedPatientContext(req);
+    if (!accountOwnerId) {
+      if (uploadedFile) await safeUnlinkUpload(uploadedFile.filename);
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfileId) {
+      if (uploadedFile) await safeUnlinkUpload(uploadedFile.filename);
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
     const validation = validateRecordInput(req.body);
     if (!validation.valid) {
       if (uploadedFile) await safeUnlinkUpload(uploadedFile.filename);
@@ -237,7 +259,9 @@ const createRecord = async (req, res) => {
         contentType: fileMimeType,
         metadata: {
           recordId: recordId.toString(),
-          userId: req.user._id.toString()
+          userId: accountOwnerId.toString(),
+          accountOwnerId: accountOwnerId.toString(),
+          patientProfileId: patientProfileId.toString()
         }
       });
 
@@ -250,7 +274,9 @@ const createRecord = async (req, res) => {
 
     const record = await MedicalRecord.create({
       _id: recordId,
-      userId: req.user._id,
+      accountOwnerId,
+      patientProfileId,
+      userId: accountOwnerId,
       recordType: validation.data.recordType,
       title: validation.data.title,
       recordDate: validation.data.recordDate,
@@ -287,10 +313,25 @@ const createRecord = async (req, res) => {
 };
 
 // @desc    Get combined chronological medical history timeline
-// @route   GET /api/records?type=all&sort=desc&search=
+// @route   GET /api/records?patientProfileId=&type=all&sort=desc&search=
 // @access  Private
 const getRecords = async (req, res) => {
   try {
+    const { accountOwnerId, patientProfileId } = getScopedPatientContext(req);
+    if (!accountOwnerId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfileId) {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
     const rawType = typeof req.query.type === 'string' ? req.query.type.trim() : 'all';
     if (!ALLOWED_QUERY_TYPES.has(rawType)) {
       return res.status(400).json({
@@ -307,7 +348,7 @@ const getRecords = async (req, res) => {
       });
     }
 
-    const query = { userId: req.user._id };
+    const query = { accountOwnerId, patientProfileId };
     if (rawType !== 'all') {
       query.recordType = rawType;
     }
@@ -342,11 +383,26 @@ const getRecords = async (req, res) => {
   }
 };
 
-// @desc    Get single medical record by ID
-// @route   GET /api/records/:id
+// @desc    Get single medical record by ID for active patient profile
+// @route   GET /api/records/:id?patientProfileId=
 // @access  Private
 const getRecordById = async (req, res) => {
   try {
+    const { accountOwnerId, patientProfileId } = getScopedPatientContext(req);
+    if (!accountOwnerId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfileId) {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
     const { id } = req.params;
     if (!id || !OBJECT_ID_HEX_REGEX.test(id)) {
       return res.status(400).json({
@@ -355,7 +411,11 @@ const getRecordById = async (req, res) => {
       });
     }
 
-    const record = await MedicalRecord.findOne({ _id: id, userId: req.user._id }).lean();
+    const record = await MedicalRecord.findOne({
+      _id: id,
+      accountOwnerId,
+      patientProfileId
+    }).lean();
     if (!record) {
       return res.status(404).json({
         success: false,
@@ -376,11 +436,26 @@ const getRecordById = async (req, res) => {
   }
 };
 
-// @desc    Retrieve attached document file securely for owning patient
-// @route   GET /api/records/:id/file
+// @desc    Retrieve attached document file securely for owning patient profile
+// @route   GET /api/records/:id/file?patientProfileId=
 // @access  Private
 const getRecordFile = async (req, res) => {
   try {
+    const { accountOwnerId, patientProfileId } = getScopedPatientContext(req);
+    if (!accountOwnerId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfileId) {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
     const { id } = req.params;
     if (!id || !OBJECT_ID_HEX_REGEX.test(id)) {
       return res.status(400).json({
@@ -389,7 +464,11 @@ const getRecordFile = async (req, res) => {
       });
     }
 
-    const record = await MedicalRecord.findOne({ _id: id, userId: req.user._id })
+    const record = await MedicalRecord.findOne({
+      _id: id,
+      accountOwnerId,
+      patientProfileId
+    })
       .select('+storageKey +gridFsFileId')
       .lean();
 
@@ -452,11 +531,26 @@ const getRecordFile = async (req, res) => {
   }
 };
 
-// @desc    Delete a medical record owned by logged-in patient
-// @route   DELETE /api/records/:id
+// @desc    Delete a medical record owned by active patient profile
+// @route   DELETE /api/records/:id?patientProfileId=
 // @access  Private
 const deleteRecord = async (req, res) => {
   try {
+    const { accountOwnerId, patientProfileId } = getScopedPatientContext(req);
+    if (!accountOwnerId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized'
+      });
+    }
+
+    if (!patientProfileId) {
+      return res.status(404).json({
+        success: false,
+        message: 'Patient profile not found'
+      });
+    }
+
     const { id } = req.params;
     if (!id || !OBJECT_ID_HEX_REGEX.test(id)) {
       return res.status(400).json({
@@ -467,7 +561,8 @@ const deleteRecord = async (req, res) => {
 
     const deleted = await MedicalRecord.findOneAndDelete({
       _id: id,
-      userId: req.user._id
+      accountOwnerId,
+      patientProfileId
     }).select('+storageKey +gridFsFileId');
 
     if (!deleted) {

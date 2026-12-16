@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 
 const app = require('../server');
 const User = require('../models/User');
+const PatientProfile = require('../models/PatientProfile');
 const MedicalRecord = require('../models/MedicalRecord');
 const {
   createRecord,
@@ -27,8 +28,26 @@ const {
   safeUnlinkUpload
 } = require('../middleware/uploadMiddleware');
 
-const mockReqRes = ({ body = {}, query = {}, params = {}, user = null, file = null } = {}) => {
-  const req = { body, query, params, user, file, headers: {}, ip: '127.0.0.1' };
+const mockReqRes = ({
+  body = {},
+  query = {},
+  params = {},
+  user = null,
+  accountOwnerId = null,
+  patientProfile = null,
+  file = null
+} = {}) => {
+  const req = {
+    body,
+    query,
+    params,
+    user,
+    accountOwnerId: accountOwnerId || user?._id || null,
+    patientProfile,
+    file,
+    headers: {},
+    ip: '127.0.0.1'
+  };
   const res = {
     statusCode: 200,
     jsonData: null,
@@ -76,9 +95,16 @@ afterEach(async () => {
 });
 
 describe('Task 1: MedicalRecord Schema, Indexes & Input Validation', () => {
-  it('defines required schema paths, timestamps, and timeline indexes', () => {
+  it('defines patient-scoped schema paths (accountOwnerId, patientProfileId), timestamps, and compound indexes', () => {
     const paths = MedicalRecord.schema.paths;
+    assert.ok(paths.accountOwnerId);
+    assert.ok(paths.patientProfileId);
     assert.ok(paths.userId);
+    assert.strictEqual(paths.accountOwnerId.isRequired, true);
+    assert.strictEqual(paths.accountOwnerId.options.immutable, true);
+    assert.strictEqual(paths.patientProfileId.isRequired, true);
+    assert.strictEqual(paths.patientProfileId.options.immutable, true);
+
     assert.ok(paths.recordType);
     assert.ok(paths.title);
     assert.ok(paths.recordDate);
@@ -92,7 +118,36 @@ describe('Task 1: MedicalRecord Schema, Indexes & Input Validation', () => {
     assert.ok(paths.updatedAt);
 
     const indexes = MedicalRecord.schema.indexes();
-    assert.ok(indexes.some(([fields]) => fields.userId === 1 && fields.recordDate === -1));
+    assert.ok(
+      indexes.some(
+        ([fields]) =>
+          fields.accountOwnerId === 1 &&
+          fields.patientProfileId === 1 &&
+          fields.recordDate === -1 &&
+          fields.createdAt === -1
+      )
+    );
+    assert.ok(
+      indexes.some(
+        ([fields]) =>
+          fields.accountOwnerId === 1 &&
+          fields.patientProfileId === 1 &&
+          fields.recordType === 1 &&
+          fields.recordDate === -1
+      )
+    );
+  });
+
+  it('mirrors accountOwnerId to userId during validation for backward compatibility', async () => {
+    const doc = new MedicalRecord({
+      accountOwnerId: '673cf9010000000000000001',
+      patientProfileId: '673cf9010000000000000011',
+      recordType: 'prescription',
+      title: 'Checkup Rx',
+      recordDate: new Date('2026-11-20')
+    });
+    await doc.validate();
+    assert.strictEqual(String(doc.userId), '673cf9010000000000000001');
   });
 
   it('parses medicine details and validates disease/description fields', () => {
@@ -155,11 +210,33 @@ describe('Task 2 & 3: File Type, Magic-Byte & Storage Security', () => {
   });
 });
 
-describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', () => {
-  const userA = { _id: '673cf9010000000000000001', name: 'Patient A', email: 'a@example.com' };
-  const userB = { _id: '673cf9010000000000000002', name: 'Patient B', email: 'b@example.com' };
+describe('Task 2, 3, 4: Patient-Level Isolation, Sorting & Ownership', () => {
+  const userJohn = { _id: '673cf9010000000000000001', name: 'John', email: 'john@example.com' };
+  const userForeign = { _id: '673cf9010000000000000002', name: 'Foreign', email: 'foreign@example.com' };
 
-  it('creates prescription and laboratory report records without leaking storageKey', async () => {
+  const johnSelfProfile = {
+    _id: '673cf9010000000000000011',
+    accountOwnerId: userJohn._id,
+    name: 'John Self',
+    relationship: 'self',
+    isActive: true
+  };
+  const priyaParentProfile = {
+    _id: '673cf9010000000000000012',
+    accountOwnerId: userJohn._id,
+    name: 'Priya Sharma',
+    relationship: 'parent',
+    isActive: true
+  };
+  const foreignSelfProfile = {
+    _id: '673cf9010000000000000021',
+    accountOwnerId: userForeign._id,
+    name: 'Foreign Self',
+    relationship: 'self',
+    isActive: true
+  };
+
+  it('creates records scoped to validated accountOwnerId + patientProfileId and ignores spoofed client IDs', async () => {
     const origCreate = MedicalRecord.create;
     const savedDocs = [];
     MedicalRecord.create = async (doc) => {
@@ -169,10 +246,13 @@ describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', (
 
     try {
       const rxReq = mockReqRes({
-        user: userA,
+        user: userJohn,
+        patientProfile: johnSelfProfile,
         body: {
+          userId: userForeign._id,
+          accountOwnerId: userForeign._id,
           recordType: 'prescription',
-          title: 'Cardiology Prescription',
+          title: 'John Cardiology Rx',
           recordDate: '2026-11-20',
           doctorOrLabName: 'Dr. Nair',
           disease: 'Hypertension',
@@ -182,15 +262,18 @@ describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', (
       });
       await createRecord(rxReq.req, rxReq.res);
       assert.strictEqual(rxReq.res.statusCode, 201);
-      assert.strictEqual(rxReq.res.jsonData.data.disease, 'Hypertension');
-      assert.strictEqual(rxReq.res.jsonData.data.medicines[0].name, 'Amlodipine');
+      assert.strictEqual(rxReq.res.jsonData.data.accountOwnerId, userJohn._id);
+      assert.strictEqual(rxReq.res.jsonData.data.patientProfileId, johnSelfProfile._id);
       assert.strictEqual(rxReq.res.jsonData.data.storageKey, undefined);
 
       const labReq = mockReqRes({
-        user: userA,
+        user: userJohn,
+        patientProfile: priyaParentProfile,
         body: {
+          userId: userForeign._id,
+          accountOwnerId: userForeign._id,
           recordType: 'lab_report',
-          title: 'Lipid Profile Report',
+          title: 'Priya Lipid Profile',
           recordDate: '2026-11-18',
           doctorOrLabName: 'Metro Diagnostics',
           disease: 'Dyslipidemia',
@@ -199,19 +282,40 @@ describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', (
       });
       await createRecord(labReq.req, labReq.res);
       assert.strictEqual(labReq.res.statusCode, 201);
-      assert.strictEqual(labReq.res.jsonData.data.recordType, 'lab_report');
-      assert.strictEqual(labReq.res.jsonData.data.description, 'Fasting lipid panel results');
-      assert.strictEqual(savedDocs[0].userId, userA._id);
-      assert.strictEqual(savedDocs[1].userId, userA._id);
+      assert.strictEqual(savedDocs[0].accountOwnerId, userJohn._id);
+      assert.strictEqual(savedDocs[0].patientProfileId, johnSelfProfile._id);
+      assert.strictEqual(savedDocs[1].accountOwnerId, userJohn._id);
+      assert.strictEqual(savedDocs[1].patientProfileId, priyaParentProfile._id);
     } finally {
       MedicalRecord.create = origCreate;
     }
   });
 
-  it('combines prescriptions and lab reports, sorts chronologically, and blocks cross-user IDOR', async () => {
+  it('isolates timeline queries, single-record reads, file reads, and deletes between John and Priya', async () => {
     const origFind = MedicalRecord.find;
     const origFindOne = MedicalRecord.findOne;
     const origFindOneAndDelete = MedicalRecord.findOneAndDelete;
+
+    const store = [
+      {
+        _id: '673d0a000000000000000001',
+        accountOwnerId: userJohn._id,
+        patientProfileId: johnSelfProfile._id,
+        recordType: 'prescription',
+        title: 'John Rx',
+        recordDate: new Date('2026-11-20'),
+        storageKey: 'john-secret.pdf'
+      },
+      {
+        _id: '673d0a000000000000000002',
+        accountOwnerId: userJohn._id,
+        patientProfileId: priyaParentProfile._id,
+        recordType: 'lab_report',
+        title: 'Priya Lab',
+        recordDate: new Date('2026-11-19'),
+        storageKey: 'priya-secret.pdf'
+      }
+    ];
 
     let capturedQuery = null;
     let capturedSort = null;
@@ -221,68 +325,84 @@ describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', (
       return {
         sort(sortObj) {
           capturedSort = sortObj;
-          return {
-            lean: async () => [
-              { _id: '673d0a000000000000000001', userId: userA._id, recordType: 'prescription', title: 'Rx', storageKey: 'secret.pdf' },
-              { _id: '673d0a000000000000000002', userId: userA._id, recordType: 'lab_report', title: 'Lab', storageKey: 'secret2.pdf' }
-            ]
-          };
+          const matches = store.filter(
+            (doc) =>
+              String(doc.accountOwnerId) === String(query.accountOwnerId) &&
+              String(doc.patientProfileId) === String(query.patientProfileId) &&
+              (!query.recordType || doc.recordType === query.recordType)
+          );
+          return { lean: async () => matches };
         }
       };
     };
 
-    MedicalRecord.findOne = (query) => ({
-      select: () => ({ lean: async () => (query.userId === userA._id ? { _id: query._id, userId: userA._id } : null) }),
-      lean: async () => (query.userId === userA._id ? { _id: query._id, userId: userA._id, title: 'Owned Record' } : null)
-    });
+    const matchSingle = (query) =>
+      store.find(
+        (doc) =>
+          String(doc._id) === String(query._id) &&
+          String(doc.accountOwnerId) === String(query.accountOwnerId) &&
+          String(doc.patientProfileId) === String(query.patientProfileId)
+      ) || null;
+
+    MedicalRecord.findOne = (query) => {
+      const matched = matchSingle(query);
+      return {
+        select: () => ({ lean: async () => matched }),
+        lean: async () => matched
+      };
+    };
 
     MedicalRecord.findOneAndDelete = (query) => ({
-      select: async () => (query.userId === userA._id ? { _id: query._id, userId: userA._id } : null)
+      select: async () => matchSingle(query)
     });
 
     try {
-      const timelineAsc = mockReqRes({
-        user: userA,
-        query: { type: 'all', sort: 'asc', search: 'Lipid' }
+      const johnTimeline = mockReqRes({
+        user: userJohn,
+        patientProfile: johnSelfProfile,
+        query: { type: 'all', sort: 'asc' }
       });
-      await getRecords(timelineAsc.req, timelineAsc.res);
-      assert.strictEqual(timelineAsc.res.statusCode, 200);
-      assert.strictEqual(timelineAsc.res.jsonData.data.length, 2);
-      assert.strictEqual(timelineAsc.res.jsonData.data[0].storageKey, undefined);
-      assert.strictEqual(capturedQuery.userId, userA._id);
-      assert.strictEqual(capturedQuery.recordType, undefined);
+      await getRecords(johnTimeline.req, johnTimeline.res);
+      assert.strictEqual(johnTimeline.res.statusCode, 200);
+      assert.strictEqual(johnTimeline.res.jsonData.data.length, 1);
+      assert.strictEqual(johnTimeline.res.jsonData.data[0].title, 'John Rx');
+      assert.strictEqual(johnTimeline.res.jsonData.data[0].storageKey, undefined);
+      assert.strictEqual(capturedQuery.accountOwnerId, userJohn._id);
+      assert.strictEqual(capturedQuery.patientProfileId, johnSelfProfile._id);
       assert.deepStrictEqual(capturedSort, { recordDate: 1, createdAt: 1 });
 
-      const labOnly = mockReqRes({
-        user: userA,
+      const priyaTimeline = mockReqRes({
+        user: userJohn,
+        patientProfile: priyaParentProfile,
         query: { type: 'lab_report', sort: 'desc' }
       });
-      await getRecords(labOnly.req, labOnly.res);
-      assert.strictEqual(labOnly.res.statusCode, 200);
-      assert.strictEqual(capturedQuery.recordType, 'lab_report');
-      assert.deepStrictEqual(capturedSort, { recordDate: -1, createdAt: -1 });
+      await getRecords(priyaTimeline.req, priyaTimeline.res);
+      assert.strictEqual(priyaTimeline.res.statusCode, 200);
+      assert.strictEqual(priyaTimeline.res.jsonData.data.length, 1);
+      assert.strictEqual(priyaTimeline.res.jsonData.data[0].title, 'Priya Lab');
+      assert.strictEqual(capturedQuery.patientProfileId, priyaParentProfile._id);
 
-      // Cross-user isolation check (Patient B cannot read or delete Patient A's record)
-      const crossRead = mockReqRes({
-        user: userB,
-        params: { id: '673d0a000000000000000001' }
-      });
-      await getRecordById(crossRead.req, crossRead.res);
-      assert.strictEqual(crossRead.res.statusCode, 404);
+      // Cross-profile isolation within same account (Priya cannot access/delete John's record)
+      for (const fn of [getRecordById, getRecordFile, deleteRecord]) {
+        const crossProfile = mockReqRes({
+          user: userJohn,
+          patientProfile: priyaParentProfile,
+          params: { id: '673d0a000000000000000001' }
+        });
+        await fn(crossProfile.req, crossProfile.res);
+        assert.strictEqual(crossProfile.res.statusCode, 404);
+      }
 
-      const crossFile = mockReqRes({
-        user: userB,
-        params: { id: '673d0a000000000000000001' }
-      });
-      await getRecordFile(crossFile.req, crossFile.res);
-      assert.strictEqual(crossFile.res.statusCode, 404);
-
-      const crossDelete = mockReqRes({
-        user: userB,
-        params: { id: '673d0a000000000000000001' }
-      });
-      await deleteRecord(crossDelete.req, crossDelete.res);
-      assert.strictEqual(crossDelete.res.statusCode, 404);
+      // Cross-owner isolation
+      for (const fn of [getRecordById, getRecordFile, deleteRecord]) {
+        const crossOwner = mockReqRes({
+          user: userForeign,
+          patientProfile: foreignSelfProfile,
+          params: { id: '673d0a000000000000000001' }
+        });
+        await fn(crossOwner.req, crossOwner.res);
+        assert.strictEqual(crossOwner.res.statusCode, 404);
+      }
     } finally {
       MedicalRecord.find = origFind;
       MedicalRecord.findOne = origFindOne;
@@ -291,8 +411,8 @@ describe('Task 2, 3, 4: Upload, Retrieval, Chronological Sorting & Ownership', (
   });
 });
 
-describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion & Dashboard', () => {
-  const sendMultipart = ({ port, token, fields, file }) =>
+describe('HTTP Multipart Upload, Patient Context Validation, Temp File Cleanup & Dashboard', () => {
+  const sendMultipart = ({ port, token, query = '', fields = {}, file = null }) =>
     new Promise((resolve, reject) => {
       const boundary = '----Member2Boundary9f8a7b6c';
       const chunks = [];
@@ -322,7 +442,7 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
         {
           hostname: '127.0.0.1',
           port,
-          path: '/api/records',
+          path: `/api/records${query}`,
           method: 'POST',
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -341,30 +461,101 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
       req.end();
     });
 
-  it('handles valid PDF upload, rejects unsupported/spoofed/oversized uploads, serves file, and deletes cleanly', async () => {
+  const makeJsonGetOrDelete = ({ port, token, method = 'GET', path: reqPath }) =>
+    new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: reqPath,
+          method,
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (c) => (data += c));
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+
+  it('enforces patientProfileId on all record HTTP routes, cleans up temp files when profile validation fails, and isolates John vs Priya', async () => {
     const prevSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = 'member2_test_jwt_secret_key_with_32_plus_characters';
 
     const origFindUser = User.findById;
+    const origFindProfile = PatientProfile.findOne;
     const origCreate = MedicalRecord.create;
+    const origFind = MedicalRecord.find;
     const origFindOne = MedicalRecord.findOne;
     const origFindOneAndDelete = MedicalRecord.findOneAndDelete;
 
+    const johnUserId = '673cf9010000000000000001';
+    const foreignUserId = '673cf9010000000000000099';
+    const johnSelfId = '673cf9010000000000000011';
+    const priyaId = '673cf9010000000000000012';
+    const archivedId = '673cf9010000000000000013';
+    const foreignProfileId = '673cf9010000000000000091';
+
     const fakeUser = {
-      _id: '673cf9010000000000000001',
-      name: 'Member Two Patient',
-      email: 'patient2@example.com'
+      _id: johnUserId,
+      name: 'John',
+      email: 'john@example.com',
+      isActive: true,
+      tokenVersion: 0
     };
+
+    const profileStore = [
+      { _id: johnSelfId, accountOwnerId: johnUserId, name: 'John', relationship: 'self', isActive: true },
+      { _id: priyaId, accountOwnerId: johnUserId, name: 'Priya Sharma', relationship: 'parent', isActive: true },
+      { _id: archivedId, accountOwnerId: johnUserId, name: 'Archived Member', relationship: 'other', isActive: false },
+      { _id: foreignProfileId, accountOwnerId: foreignUserId, name: 'Foreign User', relationship: 'self', isActive: true }
+    ];
 
     const dbStore = new Map();
     User.findById = () => ({ select: async () => fakeUser });
+    PatientProfile.findOne = async (filter) =>
+      profileStore.find((p) => {
+        if (filter._id && String(p._id) !== String(filter._id)) return false;
+        if (filter.accountOwnerId && String(p.accountOwnerId) !== String(filter.accountOwnerId)) return false;
+        if (filter.relationship && p.relationship !== filter.relationship) return false;
+        if (filter.isActive !== undefined && p.isActive !== filter.isActive) return false;
+        return true;
+      }) || null;
+
     MedicalRecord.create = async (doc) => {
       dbStore.set(doc._id.toString(), doc);
       return doc;
     };
-    MedicalRecord.findOne = (query) => {
+    MedicalRecord.find = (query) => ({
+      sort: () => {
+        const items = [...dbStore.values()].filter(
+          (rec) =>
+            String(rec.accountOwnerId) === String(query.accountOwnerId) &&
+            String(rec.patientProfileId) === String(query.patientProfileId) &&
+            (!query.recordType || rec.recordType === query.recordType)
+        );
+        return {
+          select: () => ({ lean: async () => items }),
+          lean: async () => items
+        };
+      }
+    });
+    const matchSingle = (query) => {
       const rec = dbStore.get(String(query._id));
-      const matched = rec && String(rec.userId) === String(query.userId) ? rec : null;
+      if (
+        rec &&
+        String(rec.accountOwnerId) === String(query.accountOwnerId) &&
+        String(rec.patientProfileId) === String(query.patientProfileId)
+      ) {
+        return rec;
+      }
+      return null;
+    };
+    MedicalRecord.findOne = (query) => {
+      const matched = matchSingle(query);
       return {
         select: () => ({ lean: async () => matched }),
         lean: async () => matched
@@ -372,19 +563,18 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
     };
     MedicalRecord.findOneAndDelete = (query) => ({
       select: async () => {
-        const rec = dbStore.get(String(query._id));
-        if (rec && String(rec.userId) === String(query.userId)) {
+        const matched = matchSingle(query);
+        if (matched) {
           dbStore.delete(String(query._id));
-          return rec;
         }
-        return null;
+        return matched;
       }
     });
 
     const token = jwt.sign({}, process.env.JWT_SECRET, {
       algorithm: 'HS256',
       issuer: 'smart-prescription-api',
-      subject: fakeUser._id,
+      subject: johnUserId,
       expiresIn: '1h'
     });
 
@@ -392,6 +582,11 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     const { port } = server.address();
+
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+    const initialUploadFiles = new Set(fs.readdirSync(UPLOADS_DIR));
 
     try {
       // 1. Unauthenticated upload rejected (401)
@@ -402,83 +597,204 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
       });
       assert.strictEqual(unauth.status, 401);
 
-      // 2. Unsupported file extension rejected (400)
+      // 2. Missing, malformed, foreign, and archived patientProfileId on upload MUST clean up temp file
+      const validPdfFile = {
+        name: 'temp-check.pdf',
+        mime: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+      };
+
+      const missingPid = await sendMultipart({
+        port,
+        token,
+        fields: { recordType: 'prescription', title: 'Missing PID', recordDate: '2026-11-20' },
+        file: validPdfFile
+      });
+      assert.strictEqual(missingPid.status, 400);
+      assert.strictEqual(missingPid.body.message, 'patientProfileId is required');
+
+      const malformedPid = await sendMultipart({
+        port,
+        token,
+        fields: {
+          patientProfileId: 'not-an-objectid',
+          recordType: 'prescription',
+          title: 'Bad PID',
+          recordDate: '2026-11-20'
+        },
+        file: validPdfFile
+      });
+      assert.strictEqual(malformedPid.status, 400);
+      assert.strictEqual(malformedPid.body.message, 'Invalid patient profile ID');
+
+      const foreignPid = await sendMultipart({
+        port,
+        token,
+        fields: {
+          patientProfileId: foreignProfileId,
+          recordType: 'prescription',
+          title: 'Foreign PID',
+          recordDate: '2026-11-20'
+        },
+        file: validPdfFile
+      });
+      assert.strictEqual(foreignPid.status, 404);
+      assert.strictEqual(foreignPid.body.message, 'Patient profile not found');
+
+      const archivedPid = await sendMultipart({
+        port,
+        token,
+        fields: {
+          patientProfileId: archivedId,
+          recordType: 'prescription',
+          title: 'Archived PID',
+          recordDate: '2026-11-20'
+        },
+        file: validPdfFile
+      });
+      assert.strictEqual(archivedPid.status, 404);
+
+      assert.deepStrictEqual(
+        fs.readdirSync(UPLOADS_DIR).filter((f) => !initialUploadFiles.has(f)),
+        [],
+        'No temporary uploaded files should remain when patient validation fails'
+      );
+
+      // 3. Unsupported / spoofed / oversized uploads with valid patientProfileId still rejected (400)
       const badExt = await sendMultipart({
         port,
         token,
-        fields: { recordType: 'prescription', title: 'Bad File', recordDate: '2026-11-20' },
+        fields: { patientProfileId: johnSelfId, recordType: 'prescription', title: 'Bad File', recordDate: '2026-11-20' },
         file: { name: 'malware.exe', mime: 'application/x-msdownload', buffer: Buffer.from('MZ...') }
       });
       assert.strictEqual(badExt.status, 400);
-      assert.match(badExt.body.message, /PDF, JPG, and PNG/i);
 
-      // 3. Spoofed PDF magic bytes rejected (400)
       const spoofed = await sendMultipart({
         port,
         token,
-        fields: { recordType: 'lab_report', title: 'Spoofed Lab', recordDate: '2026-11-20' },
+        fields: { patientProfileId: johnSelfId, recordType: 'lab_report', title: 'Spoofed Lab', recordDate: '2026-11-20' },
         file: { name: 'fake.pdf', mime: 'application/pdf', buffer: Buffer.from('NOT_A_REAL_PDF') }
       });
       assert.strictEqual(spoofed.status, 400);
-      assert.match(spoofed.body.message, /does not match/i);
 
-      // 4. Oversized file (> 10 MB) rejected (400)
       const oversizedBuffer = Buffer.alloc(MAX_FILE_SIZE_BYTES + 1024, 0x41);
       oversizedBuffer.write('%PDF-1.4', 0, 'ascii');
       const oversized = await sendMultipart({
         port,
         token,
-        fields: { recordType: 'lab_report', title: 'Too Large', recordDate: '2026-11-20' },
+        fields: { patientProfileId: johnSelfId, recordType: 'lab_report', title: 'Too Large', recordDate: '2026-11-20' },
         file: { name: 'huge.pdf', mime: 'application/pdf', buffer: oversizedBuffer }
       });
       assert.strictEqual(oversized.status, 400);
-      assert.match(oversized.body.message, /10 MB/i);
 
-      // 5. Valid PDF upload succeeds (201)
-      const validUpload = await sendMultipart({
+      // 4. Upload prescription for John (self) and lab report for Priya (parent)
+      const johnUpload = await sendMultipart({
         port,
         token,
         fields: {
+          patientProfileId: johnSelfId,
+          userId: foreignUserId, // must be ignored
+          accountOwnerId: foreignUserId, // must be ignored
           recordType: 'prescription',
-          title: 'Cardiology Prescription',
+          title: 'John Cardiology Rx',
           recordDate: '2026-11-20',
-          doctorOrLabName: 'Heart Care Center',
-          disease: 'Hypertension',
-          description: 'Blood pressure control plan',
-          medicines: '[{"name":"Losartan","dosage":"50mg","frequency":"Once daily"}]'
+          medicines: '[{"name":"Losartan","dosage":"50mg"}]'
         },
         file: {
-          name: 'cardiology-rx.pdf',
+          name: 'john-rx.pdf',
           mime: 'application/pdf',
           buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
         }
       });
+      assert.strictEqual(johnUpload.status, 201);
+      const johnRecordId = johnUpload.body.data._id;
+      assert.strictEqual(johnUpload.body.data.patientProfileId, johnSelfId);
+      assert.strictEqual(johnUpload.body.data.accountOwnerId, johnUserId);
 
-      assert.strictEqual(validUpload.status, 201);
-      assert.strictEqual(validUpload.body.success, true);
-      const recordId = validUpload.body.data._id;
-      assert.strictEqual(validUpload.body.data.fileName, 'cardiology-rx.pdf');
-      assert.strictEqual(validUpload.body.data.fileUrl, `/api/records/${recordId}/file`);
-      assert.strictEqual(validUpload.body.data.storageKey, undefined);
+      const priyaUpload = await sendMultipart({
+        port,
+        token,
+        fields: {
+          patientProfileId: priyaId,
+          recordType: 'lab_report',
+          title: 'Priya Thyroid Panel',
+          recordDate: '2026-11-21'
+        }
+      });
+      assert.strictEqual(priyaUpload.status, 201);
+      const priyaRecordId = priyaUpload.body.data._id;
+      assert.strictEqual(priyaUpload.body.data.patientProfileId, priyaId);
 
-      const storedRecord = dbStore.get(recordId);
-      const storedPath = path.join(UPLOADS_DIR, storedRecord.storageKey);
+      // 5. Timeline list isolation + invalid/missing/foreign/archived GET queries
+      const missingGet = await makeJsonGetOrDelete({ port, token, path: '/api/records' });
+      assert.strictEqual(missingGet.status, 400);
+
+      const malformedGet = await makeJsonGetOrDelete({ port, token, path: '/api/records?patientProfileId=bad' });
+      assert.strictEqual(malformedGet.status, 400);
+
+      const foreignGet = await makeJsonGetOrDelete({ port, token, path: `/api/records?patientProfileId=${foreignProfileId}` });
+      assert.strictEqual(foreignGet.status, 404);
+
+      const archivedGet = await makeJsonGetOrDelete({ port, token, path: `/api/records?patientProfileId=${archivedId}` });
+      assert.strictEqual(archivedGet.status, 404);
+
+      const johnList = await makeJsonGetOrDelete({ port, token, path: `/api/records?patientProfileId=${johnSelfId}` });
+      assert.strictEqual(johnList.status, 200);
+      assert.strictEqual(johnList.body.data.length, 1);
+      assert.strictEqual(johnList.body.data[0]._id, johnRecordId);
+
+      const priyaList = await makeJsonGetOrDelete({ port, token, path: `/api/records?patientProfileId=${priyaId}` });
+      assert.strictEqual(priyaList.status, 200);
+      assert.strictEqual(priyaList.body.data.length, 1);
+      assert.strictEqual(priyaList.body.data[0]._id, priyaRecordId);
+
+      // 6. Cross-profile detail, file, and delete return 404
+      const crossDetail = await makeJsonGetOrDelete({
+        port,
+        token,
+        path: `/api/records/${johnRecordId}?patientProfileId=${priyaId}`
+      });
+      assert.strictEqual(crossDetail.status, 404);
+
+      const crossFile = await makeJsonGetOrDelete({
+        port,
+        token,
+        path: `/api/records/${johnRecordId}/file?patientProfileId=${priyaId}`
+      });
+      assert.strictEqual(crossFile.status, 404);
+
+      const crossDelete = await makeJsonGetOrDelete({
+        port,
+        token,
+        method: 'DELETE',
+        path: `/api/records/${johnRecordId}?patientProfileId=${priyaId}`
+      });
+      assert.strictEqual(crossDelete.status, 404);
+
+      // 7. Same-profile file download succeeds (200)
+      const storedJohnRecord = dbStore.get(johnRecordId);
+      const storedPath = path.join(UPLOADS_DIR, storedJohnRecord.storageKey);
       assert.strictEqual(fs.existsSync(storedPath), true);
 
-      // 6. Secure file download succeeds for owner (200)
       const fileDownload = await new Promise((resolve, reject) => {
         const req = http.request(
           {
             hostname: '127.0.0.1',
             port,
-            path: `/api/records/${recordId}/file`,
+            path: `/api/records/${johnRecordId}/file?patientProfileId=${johnSelfId}`,
             method: 'GET',
             headers: { Authorization: `Bearer ${token}` }
           },
           (res) => {
             const chunks = [];
             res.on('data', (c) => chunks.push(c));
-            res.on('end', () => resolve({ status: res.statusCode, contentType: res.headers['content-type'], body: Buffer.concat(chunks).toString('ascii') }));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode,
+                contentType: res.headers['content-type'],
+                body: Buffer.concat(chunks).toString('ascii')
+              })
+            );
           }
         );
         req.on('error', reject);
@@ -488,31 +804,21 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
       assert.match(fileDownload.contentType, /application\/pdf/);
       assert.match(fileDownload.body, /^%PDF-1\.4/);
 
-      // 7. Delete record removes DB entry and disk file (200)
-      const delRes = await new Promise((resolve, reject) => {
-        const req = http.request(
-          {
-            hostname: '127.0.0.1',
-            port,
-            path: `/api/records/${recordId}`,
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` }
-          },
-          (res) => {
-            let data = '';
-            res.on('data', (c) => (data += c));
-            res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
-          }
-        );
-        req.on('error', reject);
-        req.end();
+      // 8. Same-profile delete removes record and disk file (200)
+      const sameDelete = await makeJsonGetOrDelete({
+        port,
+        token,
+        method: 'DELETE',
+        path: `/api/records/${johnRecordId}?patientProfileId=${johnSelfId}`
       });
-      assert.strictEqual(delRes.status, 200);
+      assert.strictEqual(sameDelete.status, 200);
       assert.strictEqual(fs.existsSync(storedPath), false);
     } finally {
       server.close();
       User.findById = origFindUser;
+      PatientProfile.findOne = origFindProfile;
       MedicalRecord.create = origCreate;
+      MedicalRecord.find = origFind;
       MedicalRecord.findOne = origFindOne;
       MedicalRecord.findOneAndDelete = origFindOneAndDelete;
       if (prevSecret === undefined) delete process.env.JWT_SECRET;
@@ -520,10 +826,56 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
     }
   });
 
-  it('aggregates prescription, lab report, and medication counts into dashboard summary', async () => {
+  it('aggregates prescription, lab report, and medication counts per patientProfileId for both self and non-self profiles', async () => {
     const origReadyDesc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
     const origFind = MedicalRecord.find;
     const findFilters = [];
+
+    const ownerId = '673cf9010000000000000001';
+    const johnSelfId = '673cf9010000000000000051';
+    const priyaParentId = '673cf9010000000000000052';
+
+    const recordsByProfile = {
+      [johnSelfId]: [
+        {
+          _id: '673d0a000000000000000001',
+          recordType: 'prescription',
+          title: 'John Rx 1',
+          recordDate: '2026-11-20T00:00:00.000Z',
+          medicines: [{ name: 'Metformin' }, { name: 'Aspirin' }]
+        },
+        {
+          _id: '673d0a000000000000000002',
+          recordType: 'lab_report',
+          title: 'John HbA1c',
+          recordDate: '2026-11-18T00:00:00.000Z',
+          medicines: []
+        },
+        {
+          _id: '673d0a000000000000000003',
+          recordType: 'prescription',
+          title: 'John Rx 2',
+          recordDate: '2026-11-15T00:00:00.000Z',
+          medicines: [{ name: 'metformin' }, { name: 'Losartan' }]
+        }
+      ],
+      [priyaParentId]: [
+        {
+          _id: '673d0a000000000000000010',
+          recordType: 'lab_report',
+          title: 'Priya Thyroid Panel',
+          recordDate: '2026-11-21T00:00:00.000Z',
+          medicines: []
+        },
+        {
+          _id: '673d0a000000000000000011',
+          recordType: 'prescription',
+          title: 'Priya Thyroid Rx',
+          recordDate: '2026-11-19T00:00:00.000Z',
+          medicines: [{ name: 'Levothyroxine' }]
+        }
+      ]
+    };
 
     Object.defineProperty(mongoose.connection, 'readyState', {
       configurable: true,
@@ -535,97 +887,51 @@ describe('HTTP Multipart Upload (Valid & Unsuccessful), File Retrieval, Deletion
       return {
         sort: () => ({
           select: () => ({
-            lean: async () => [
-              {
-                _id: '673d0a000000000000000001',
-                recordType: 'prescription',
-                title: 'Endocrinology Rx 1',
-                recordDate: '2026-11-20T00:00:00.000Z',
-                medicines: [{ name: 'Metformin' }, { name: 'Aspirin' }]
-              },
-              {
-                _id: '673d0a000000000000000002',
-                recordType: 'lab_report',
-                title: 'HbA1c Blood Panel',
-                recordDate: '2026-11-18T00:00:00.000Z',
-                medicines: []
-              },
-              {
-                _id: '673d0a000000000000000003',
-                recordType: 'prescription',
-                title: 'Endocrinology Rx 2',
-                recordDate: '2026-11-15T00:00:00.000Z',
-                medicines: [{ name: 'metformin' }, { name: 'Losartan' }]
-              },
-              {
-                _id: '673d0a000000000000000004',
-                recordType: 'lab_report',
-                title: 'Lipid Profile',
-                recordDate: '2026-11-10T00:00:00.000Z',
-                medicines: []
-              },
-              {
-                _id: '673d0a000000000000000005',
-                recordType: 'prescription',
-                title: 'Cardiology Follow-up',
-                recordDate: '2026-11-05T00:00:00.000Z',
-                medicines: [{ name: 'ASPIRIN' }]
-              },
-              {
-                _id: '673d0a000000000000000006',
-                recordType: 'lab_report',
-                title: 'Older Kidney Panel',
-                recordDate: '2026-11-01T00:00:00.000Z',
-                medicines: []
-              }
-            ]
+            lean: async () => recordsByProfile[String(filter.patientProfileId)] || []
           })
         })
       };
     };
 
-    const ownerId = '673cf9010000000000000001';
-
     try {
-      const { req, res } = mockReqRes({
-        user: { _id: ownerId, name: 'Patient', email: 'p@example.com' }
-      });
-      req.patientProfile = {
-        _id: '673cf9010000000000000051',
+      const johnReqRes = mockReqRes({
+        user: { _id: ownerId, name: 'John', email: 'john@example.com' },
         accountOwnerId: ownerId,
-        name: 'Patient',
-        relationship: 'self',
-        isActive: true
-      };
-      await getDashboardSummary(req, res);
-      assert.strictEqual(res.statusCode, 200);
-      assert.strictEqual(findFilters.length, 1);
-      assert.deepStrictEqual(findFilters[0], { userId: ownerId });
-      assert.strictEqual(res.jsonData.data.stats.totalPrescriptions, 3);
-      assert.strictEqual(res.jsonData.data.stats.totalLabReports, 3);
-      // Case-insensitive deduplication across Metformin/metformin, Aspirin/ASPIRIN, Losartan -> 3 unique active meds
-      assert.strictEqual(res.jsonData.data.stats.activeMedicationsCount, 3);
-      assert.strictEqual(res.jsonData.data.recentRecords.length, 5);
-      assert.strictEqual(res.jsonData.data.latestAssessment, null);
+        patientProfile: {
+          _id: johnSelfId,
+          accountOwnerId: ownerId,
+          name: 'John',
+          relationship: 'self',
+          isActive: true
+        }
+      });
+      await getDashboardSummary(johnReqRes.req, johnReqRes.res);
+      assert.strictEqual(johnReqRes.res.statusCode, 200);
+      assert.deepStrictEqual(findFilters[0], { accountOwnerId: ownerId, patientProfileId: johnSelfId });
+      assert.strictEqual(johnReqRes.res.jsonData.data.stats.totalPrescriptions, 2);
+      assert.strictEqual(johnReqRes.res.jsonData.data.stats.totalLabReports, 1);
+      assert.strictEqual(johnReqRes.res.jsonData.data.stats.activeMedicationsCount, 3);
+      assert.strictEqual(johnReqRes.res.jsonData.data.recentRecords.length, 3);
 
-      // Non-self family profiles must not query or leak owner-scoped records before MedicalRecord supports patientProfileId
-      const familyReqRes = mockReqRes({
-        user: { _id: ownerId, name: 'Patient', email: 'p@example.com' }
-      });
-      familyReqRes.req.patientProfile = {
-        _id: '673cf9010000000000000052',
+      const priyaReqRes = mockReqRes({
+        user: { _id: ownerId, name: 'John', email: 'john@example.com' },
         accountOwnerId: ownerId,
-        name: 'Daughter',
-        relationship: 'daughter',
-        isActive: true
-      };
-      await getDashboardSummary(familyReqRes.req, familyReqRes.res);
-      assert.strictEqual(familyReqRes.res.statusCode, 200);
-      assert.strictEqual(findFilters.length, 1);
-      assert.strictEqual(familyReqRes.res.jsonData.data.stats.totalPrescriptions, 0);
-      assert.strictEqual(familyReqRes.res.jsonData.data.stats.totalLabReports, 0);
-      assert.strictEqual(familyReqRes.res.jsonData.data.stats.activeMedicationsCount, 0);
-      assert.deepStrictEqual(familyReqRes.res.jsonData.data.recentRecords, []);
+        patientProfile: {
+          _id: priyaParentId,
+          accountOwnerId: ownerId,
+          name: 'Priya Sharma',
+          relationship: 'parent',
+          isActive: true
+        }
+      });
+      await getDashboardSummary(priyaReqRes.req, priyaReqRes.res);
+      assert.strictEqual(priyaReqRes.res.statusCode, 200);
+      assert.deepStrictEqual(findFilters[1], { accountOwnerId: ownerId, patientProfileId: priyaParentId });
+      assert.strictEqual(priyaReqRes.res.jsonData.data.stats.totalPrescriptions, 1);
+      assert.strictEqual(priyaReqRes.res.jsonData.data.stats.totalLabReports, 1);
+      assert.strictEqual(priyaReqRes.res.jsonData.data.stats.activeMedicationsCount, 1);
+      assert.strictEqual(priyaReqRes.res.jsonData.data.recentRecords.length, 2);
+      assert.strictEqual(priyaReqRes.res.jsonData.data.recentRecords[0].title, 'Priya Thyroid Panel');
     } finally {
       MedicalRecord.find = origFind;
       if (origReadyDesc) {

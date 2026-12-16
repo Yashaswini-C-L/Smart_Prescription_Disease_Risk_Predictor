@@ -32,10 +32,24 @@ const medicineItemSchema = new mongoose.Schema(
 
 const medicalRecordSchema = new mongoose.Schema(
   {
+    accountOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'Account owner ID is required'],
+      immutable: true,
+      index: true
+    },
+    patientProfileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PatientProfile',
+      required: [true, 'Patient profile ID is required'],
+      immutable: true,
+      index: true
+    },
+    // Legacy compatibility reference; new records mirror accountOwnerId here.
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: [true, 'Patient user reference is required'],
       index: true
     },
     recordType: {
@@ -121,7 +135,14 @@ const medicalRecordSchema = new mongoose.Schema(
   }
 );
 
+medicalRecordSchema.pre('validate', function () {
+  if (!this.userId && this.accountOwnerId) {
+    this.userId = this.accountOwnerId;
+  }
+});
+
+medicalRecordSchema.index({ accountOwnerId: 1, patientProfileId: 1, recordDate: -1, createdAt: -1 });
+medicalRecordSchema.index({ accountOwnerId: 1, patientProfileId: 1, recordType: 1, recordDate: -1 });
 medicalRecordSchema.index({ userId: 1, recordDate: -1, createdAt: -1 });
-medicalRecordSchema.index({ userId: 1, recordType: 1, recordDate: -1 });
 
 module.exports = mongoose.model('MedicalRecord', medicalRecordSchema);

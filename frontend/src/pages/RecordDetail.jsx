@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,9 +14,19 @@ import {
   Trash2,
   AlertCircle,
   RefreshCw,
-  X
+  X,
+  Users
 } from 'lucide-react';
+import { usePatient } from '../services/PatientContext';
 import { recordService, parseBlobErrorMessage } from '../services/recordService';
+
+const formatRelationship = (relationship) => {
+  if (!relationship || typeof relationship !== 'string') return 'Other';
+  return relationship.charAt(0).toUpperCase() + relationship.slice(1).toLowerCase();
+};
+
+const isCanceledRequestError = (err) =>
+  err?.name === 'AbortError' || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED';
 
 const EXTENSION_MIME_MAP = {
   '.pdf': 'application/pdf',
@@ -54,6 +64,13 @@ const formatRecordDate = (dateValue) => {
 const RecordDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const {
+    selectedPatientId,
+    selectedPatient,
+    loading: patientLoading,
+    error: patientError,
+    refreshPatients
+  } = usePatient() || {};
 
   const [record, setRecord] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,43 +83,145 @@ const RecordDetail = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const isMountedRef = useRef(true);
+  const activePatientIdRef = useRef(selectedPatientId || null);
+  const activeRequestRef = useRef({ requestId: 0, patientId: null, controller: null });
+
   useEffect(() => {
     document.title = 'Medical Record Details | Prescription AI';
   }, []);
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    const requestTracker = activeRequestRef.current;
+    return () => {
+      isMountedRef.current = false;
+      requestTracker.controller?.abort();
+    };
+  }, []);
+
+  const clearRecordDetailState = useCallback(() => {
+    setRecord(null);
+    setError('');
+    setFileError('');
+    setConfirmDelete(false);
+    setIsDeleting(false);
+    setIsOpeningFile(false);
+    setIsDownloadingFile(false);
+    setDocumentPreview((prev) => {
+      if (prev?.url && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(prev.url);
+      }
+      return null;
+    });
+  }, []);
+
   const loadRecord = useCallback(
-    async (isMountedRef = { current: true }) => {
+    async (targetPatientId = selectedPatientId) => {
+      if (!targetPatientId) {
+        return;
+      }
+
+      if (activeRequestRef.current.controller) {
+        activeRequestRef.current.controller.abort();
+      }
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const requestId = activeRequestRef.current.requestId + 1;
+      activeRequestRef.current = {
+        requestId,
+        patientId: targetPatientId,
+        controller
+      };
+
       setIsLoading(true);
       setError('');
 
       try {
-        const res = await recordService.getRecordById(id);
-        if (!isMountedRef.current) return;
+        const res = await recordService.getRecordById(
+          id,
+          targetPatientId,
+          controller ? { signal: controller.signal } : {}
+        );
+
+        const isStale =
+          !isMountedRef.current ||
+          controller?.signal?.aborted ||
+          activeRequestRef.current.requestId !== requestId ||
+          activeRequestRef.current.patientId !== targetPatientId ||
+          activePatientIdRef.current !== targetPatientId;
+
+        if (isStale) {
+          return;
+        }
 
         if (res?.success && res?.data) {
+          if (
+            res.data.patientProfileId &&
+            String(res.data.patientProfileId) !== String(targetPatientId)
+          ) {
+            setRecord(null);
+            setError('Medical record not found.');
+            return;
+          }
           setRecord(res.data);
         } else {
+          setRecord(null);
           setError('Unable to load medical record details.');
         }
       } catch (err) {
-        if (!isMountedRef.current) return;
+        const isCanceledOrStale =
+          !isMountedRef.current ||
+          isCanceledRequestError(err) ||
+          controller?.signal?.aborted ||
+          activeRequestRef.current.requestId !== requestId ||
+          activeRequestRef.current.patientId !== targetPatientId ||
+          activePatientIdRef.current !== targetPatientId;
+
+        if (isCanceledOrStale) {
+          return;
+        }
+
+        setRecord(null);
         setError(err.response?.data?.message || 'Medical record not found.');
       } finally {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          !controller?.signal?.aborted &&
+          activeRequestRef.current.requestId === requestId &&
+          activeRequestRef.current.patientId === targetPatientId
+        ) {
           setIsLoading(false);
         }
       }
     },
-    [id]
+    [id, selectedPatientId]
   );
 
   useEffect(() => {
-    const isMountedRef = { current: true };
-    loadRecord(isMountedRef);
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, [loadRecord]);
+    activePatientIdRef.current = selectedPatientId || null;
+    clearRecordDetailState();
+
+    if (patientLoading) {
+      setIsLoading(true);
+      return;
+    }
+
+    if (!selectedPatientId) {
+      if (activeRequestRef.current.controller) {
+        activeRequestRef.current.controller.abort();
+      }
+      activeRequestRef.current = {
+        requestId: activeRequestRef.current.requestId + 1,
+        patientId: null,
+        controller: null
+      };
+      setIsLoading(false);
+      return;
+    }
+
+    loadRecord(selectedPatientId);
+  }, [patientLoading, selectedPatientId, id, loadRecord, clearRecordDetailState]);
 
   useEffect(() => {
     return () => {
@@ -112,12 +231,15 @@ const RecordDetail = () => {
     };
   }, [documentPreview]);
 
-  const loadDocumentBlobUrl = async () => {
+  const loadDocumentBlobUrl = async (targetPatientId = selectedPatientId) => {
+    if (!targetPatientId) {
+      throw new Error('Selected patient profile ID is required');
+    }
     if (documentPreview?.url) {
       return documentPreview;
     }
 
-    const blob = await recordService.fetchRecordFileBlob(record._id);
+    const blob = await recordService.fetchRecordFileBlob(record._id, targetPatientId);
     const fileName = record.fileName || 'medical-document';
     const inferredMime = inferMimeFromFileName(fileName);
     const resolvedMime = (blob?.type || record.fileMimeType || inferredMime || '').toLowerCase();
@@ -127,6 +249,15 @@ const RecordDetail = () => {
         : new Blob([blob], { type: resolvedMime || 'application/octet-stream' });
 
     const url = URL.createObjectURL(typedBlob);
+    if (!isMountedRef.current || activePatientIdRef.current !== targetPatientId) {
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(url);
+      }
+      const staleErr = new Error('Patient changed while loading document');
+      staleErr.name = 'AbortError';
+      throw staleErr;
+    }
+
     const isImage =
       resolvedMime === 'image/jpeg' ||
       resolvedMime === 'image/jpg' ||
@@ -146,55 +277,81 @@ const RecordDetail = () => {
   };
 
   const handleOpenDocument = async () => {
-    if (!record) return;
+    const targetPatientId = selectedPatientId;
+    if (!record || !targetPatientId) return;
     setIsOpeningFile(true);
     setFileError('');
 
     try {
-      await loadDocumentBlobUrl();
+      await loadDocumentBlobUrl(targetPatientId);
     } catch (err) {
+      if (isCanceledRequestError(err) || activePatientIdRef.current !== targetPatientId) {
+        return;
+      }
       const message = await parseBlobErrorMessage(err, 'Unable to retrieve attached document.');
-      setFileError(message);
+      if (isMountedRef.current && activePatientIdRef.current === targetPatientId) {
+        setFileError(message);
+      }
     } finally {
-      setIsOpeningFile(false);
+      if (isMountedRef.current && activePatientIdRef.current === targetPatientId) {
+        setIsOpeningFile(false);
+      }
     }
   };
 
   const handleDownloadDocument = async () => {
-    if (!record) return;
+    const targetPatientId = selectedPatientId;
+    if (!record || !targetPatientId) return;
     setIsDownloadingFile(true);
     setFileError('');
 
     try {
-      const preview = await loadDocumentBlobUrl();
+      const preview = await loadDocumentBlobUrl(targetPatientId);
+      if (!isMountedRef.current || activePatientIdRef.current !== targetPatientId) {
+        return;
+      }
       triggerBlobDownload(preview.url, preview.fileName);
     } catch (err) {
+      if (isCanceledRequestError(err) || activePatientIdRef.current !== targetPatientId) {
+        return;
+      }
       const message = await parseBlobErrorMessage(err, 'Unable to download attached document.');
-      setFileError(message);
+      if (isMountedRef.current && activePatientIdRef.current === targetPatientId) {
+        setFileError(message);
+      }
     } finally {
-      setIsDownloadingFile(false);
+      if (isMountedRef.current && activePatientIdRef.current === targetPatientId) {
+        setIsDownloadingFile(false);
+      }
     }
   };
 
   const handleDelete = async () => {
-    if (!record) return;
+    const targetPatientId = selectedPatientId;
+    if (!record || !targetPatientId) return;
     setIsDeleting(true);
     setError('');
 
     try {
-      const res = await recordService.deleteRecord(record._id);
+      const res = await recordService.deleteRecord(record._id, targetPatientId);
+      if (!isMountedRef.current || activePatientIdRef.current !== targetPatientId) {
+        return;
+      }
       if (res?.success) {
         navigate('/timeline', {
           state: { statusMessage: res.message || 'Record deleted successfully' }
         });
       }
     } catch (err) {
+      if (!isMountedRef.current || activePatientIdRef.current !== targetPatientId) {
+        return;
+      }
       setError(err.response?.data?.message || 'Failed to delete medical record.');
       setIsDeleting(false);
     }
   };
 
-  if (isLoading) {
+  if (patientLoading || isLoading) {
     return (
       <div
         className="bg-white rounded-xl shadow-card border border-ivory-dark p-6 sm:p-8 text-center max-w-4xl mx-auto"
@@ -202,6 +359,53 @@ const RecordDetail = () => {
         aria-live="polite"
       >
         <p className="text-sm font-medium text-forest-dark">Loading medical record...</p>
+      </div>
+    );
+  }
+
+  if (patientError && !selectedPatientId) {
+    return (
+      <div
+        className="bg-white rounded-xl shadow-card border border-red-200 p-6 sm:p-8 max-w-4xl mx-auto"
+        role="alert"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="text-sm font-semibold text-red-800">Record Unavailable</h1>
+              <p className="text-xs text-red-700 mt-1">{patientError}</p>
+            </div>
+          </div>
+          {typeof refreshPatients === 'function' && (
+            <button
+              type="button"
+              onClick={() => refreshPatients()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-forest text-white text-xs font-medium"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!selectedPatientId) {
+    return (
+      <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-6 sm:p-8 text-center max-w-4xl mx-auto">
+        <Users className="w-8 h-8 text-forest mx-auto mb-2" />
+        <h1 className="text-base font-semibold text-forest-dark">No Active Patient Profile Selected</h1>
+        <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
+          Please select an active family profile in Family Management to view medical record details.
+        </p>
+        <Link
+          to="/family"
+          className="inline-flex items-center gap-2 mt-4 bg-forest hover:bg-forest-dark text-white font-medium text-xs sm:text-sm py-2 px-4 rounded-lg transition-colors"
+        >
+          <span>Go to Family Management</span>
+        </Link>
       </div>
     );
   }
@@ -333,6 +537,18 @@ const RecordDetail = () => {
               <Calendar className="w-3.5 h-3.5 text-sage-dark" />
               {formatRecordDate(record.recordDate)}
             </span>
+
+            {selectedPatient?.name && (
+              <span
+                data-testid="record-detail-active-patient"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sage-light/30 border border-sage/60 text-forest-dark"
+              >
+                <Users className="w-3 h-3 text-forest" />
+                <span>
+                  {selectedPatient.name} ({formatRelationship(selectedPatient.relationship)})
+                </span>
+              </span>
+            )}
           </div>
 
           <h1 className="text-lg sm:text-xl font-bold text-forest-dark">{record.title}</h1>

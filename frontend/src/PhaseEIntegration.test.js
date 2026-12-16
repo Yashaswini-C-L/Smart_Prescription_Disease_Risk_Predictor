@@ -48,7 +48,10 @@ const createStatefulBackendHarness = () => {
   ];
 
   let nextMemberSeq = 20;
+  let nextRecordSeq = 50;
+  const records = [];
   const dashboardCalls = [];
+  const recordCalls = [];
   const authProfileUpdateCalls = [];
 
   const installApiMocks = () => {
@@ -96,6 +99,12 @@ const createStatefulBackendHarness = () => {
           throw err;
         }
 
+        const matchedRecords = records.filter(
+          (r) => r.accountOwnerId === OWNER_ID && r.patientProfileId === patientProfileId
+        );
+        const totalPrescriptions = matchedRecords.filter((r) => r.recordType === 'prescription').length;
+        const totalLabReports = matchedRecords.filter((r) => r.recordType === 'lab_report').length;
+
         return {
           data: {
             success: true,
@@ -117,8 +126,8 @@ const createStatefulBackendHarness = () => {
                 chronicConditions: [...(matched.chronicConditions || [])]
               },
               stats: {
-                totalPrescriptions: 0,
-                totalLabReports: 0,
+                totalPrescriptions,
+                totalLabReports,
                 activeMedicationsCount: 0,
                 drugInteractionsDetected: 0
               },
@@ -128,7 +137,7 @@ const createStatefulBackendHarness = () => {
                 message: 'No disease risk assessment has been generated yet.'
               },
               riskTrend: [],
-              recentRecords: [],
+              recentRecords: matchedRecords.slice(0, 5),
               healthRoadmapSummary: [],
               roadmapStatus: {
                 available: false,
@@ -139,10 +148,29 @@ const createStatefulBackendHarness = () => {
         };
       }
 
+      if (url === '/records') {
+        const patientProfileId = config?.params?.patientProfileId;
+        recordCalls.push(patientProfileId);
+        const matched = profiles.find((p) => p._id === patientProfileId && p.isActive);
+        if (!matched) {
+          const err = new Error('Patient profile not found');
+          err.response = { status: 404, data: { success: false, message: 'Patient profile not found' } };
+          throw err;
+        }
+        return {
+          data: {
+            success: true,
+            data: records
+              .filter((r) => r.accountOwnerId === OWNER_ID && r.patientProfileId === patientProfileId)
+              .map((r) => ({ ...r }))
+          }
+        };
+      }
+
       throw new Error(`Unexpected GET ${url}`);
     });
 
-    api.post.mockImplementation(async (url, body) => {
+    api.post.mockImplementation(async (url, body, config = {}) => {
       if (url === '/patients') {
         nextMemberSeq += 1;
         const created = {
@@ -165,6 +193,39 @@ const createStatefulBackendHarness = () => {
             success: true,
             message: 'Patient profile created successfully',
             data: { patient: { ...created } }
+          }
+        };
+      }
+
+      if (url === '/records') {
+        const patientProfileId =
+          (typeof FormData !== 'undefined' && body instanceof FormData
+            ? body.get('patientProfileId')
+            : body?.patientProfileId) || config?.params?.patientProfileId;
+        const matched = profiles.find((p) => p._id === patientProfileId && p.isActive);
+        if (!matched) {
+          const err = new Error('Patient profile not found');
+          err.response = { status: 404, data: { success: false, message: 'Patient profile not found' } };
+          throw err;
+        }
+        nextRecordSeq += 1;
+        const newRec = {
+          _id: `673d0a0000000000000000${nextRecordSeq}`,
+          accountOwnerId: OWNER_ID,
+          patientProfileId,
+          recordType: body.get('recordType'),
+          title: body.get('title'),
+          recordDate: body.get('recordDate'),
+          disease: body.get('disease') || '',
+          description: body.get('description') || '',
+          medicines: []
+        };
+        records.push(newRec);
+        return {
+          data: {
+            success: true,
+            message: 'Medical record uploaded successfully',
+            data: { ...newRec }
           }
         };
       }
@@ -417,5 +478,70 @@ describe('Phase E — Full Application-Wide Patient Context Integration', () => 
     // Every single Dashboard request during the entire flow sent a valid non-empty patientProfileId
     expect(harness.dashboardCalls.every((id) => typeof id === 'string' && id.length === 24)).toBe(true);
     expect(harness.dashboardCalls).not.toContain(ARCHIVED_FOREIGN_ID);
+  }, 20000);
+
+  test('isolates Medical Timeline uploads and Dashboard record counts when switching between Self and Priya Sharma (Parent)', async () => {
+    const harness = createStatefulBackendHarness();
+    harness.installApiMocks();
+
+    localStorage.setItem('token', 'phase-e-valid-jwt');
+    localStorage.setItem('user', JSON.stringify(harness.ownerUser));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Welcome back, Aarav Self/i)).toBeInTheDocument();
+    });
+
+    // Create Priya Sharma (Parent)
+    fireEvent.click(screen.getAllByRole('link', { name: /Family Management/i })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: /Add Family Member/i }));
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Priya Sharma' } });
+    fireEvent.change(screen.getByLabelText(/Relationship/i), { target: { value: 'parent' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Family Member/i }));
+    expect(await screen.findByText('Priya Sharma')).toBeInTheDocument();
+    const priyaProfile = harness.getProfiles().find((p) => p.name === 'Priya Sharma');
+
+    // Upload prescription while Self is selected
+    fireEvent.click(screen.getAllByRole('link', { name: /Medical Timeline/i })[0]);
+    expect(await screen.findByTestId('timeline-active-patient')).toHaveTextContent('Aarav Self (Self)');
+
+    fireEvent.click(screen.getAllByRole('link', { name: /Upload Prescription/i })[0]);
+    expect(await screen.findByTestId('upload-active-patient')).toHaveTextContent('Uploading for: Aarav Self (Self)');
+    fireEvent.change(screen.getByLabelText(/Prescription Title \*/i), {
+      target: { value: 'Self Cardiology Rx' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Prescription/i }));
+    expect(await screen.findByText('Self Cardiology Rx')).toBeInTheDocument();
+
+    // Switch to Priya Sharma -> Medical Timeline MUST NOT display Self Cardiology Rx
+    fireEvent.click(screen.getAllByRole('link', { name: /Family Management/i })[0]);
+    const priyaCard = await screen.findByTestId(`patient-card-${priyaProfile._id}`);
+    fireEvent.click(within(priyaCard).getByRole('button', { name: /Select Profile/i }));
+
+    fireEvent.click(screen.getAllByRole('link', { name: /Medical Timeline/i })[0]);
+    expect(await screen.findByTestId('timeline-active-patient')).toHaveTextContent('Priya Sharma (Parent)');
+    expect(await screen.findByText('No Medical Records Found')).toBeInTheDocument();
+    expect(screen.queryByText('Self Cardiology Rx')).not.toBeInTheDocument();
+
+    // Upload Lab Report for Priya Sharma -> Priya Timeline shows only Priya's lab report
+    fireEvent.click(screen.getAllByRole('link', { name: /Upload Lab Report/i })[0]);
+    expect(await screen.findByTestId('upload-active-patient')).toHaveTextContent(
+      'Uploading for: Priya Sharma (Parent)'
+    );
+    fireEvent.change(screen.getByLabelText(/Laboratory Report Title \*/i), {
+      target: { value: 'Priya Blood Panel' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Laboratory Report/i }));
+    expect(await screen.findByText('Priya Blood Panel')).toBeInTheDocument();
+    expect(screen.queryByText('Self Cardiology Rx')).not.toBeInTheDocument();
+
+    // Switch back to Self -> Self Timeline shows only Self Cardiology Rx
+    fireEvent.click(screen.getAllByRole('link', { name: /Family Management/i })[0]);
+    const selfCard = await screen.findByTestId(`patient-card-${SELF_ID}`);
+    fireEvent.click(within(selfCard).getByRole('button', { name: /Select Profile/i }));
+    fireEvent.click(screen.getAllByRole('link', { name: /Medical Timeline/i })[0]);
+    expect(await screen.findByText('Self Cardiology Rx')).toBeInTheDocument();
+    expect(screen.queryByText('Priya Blood Panel')).not.toBeInTheDocument();
   }, 20000);
 });

@@ -34,12 +34,13 @@ const getDashboardSummary = async (req, res) => {
     let activeMedicationsCount = 0;
     let recentRecords = [];
 
-    // Existing medical records belong to the account owner.
-    // Until records support patientProfileId, show them only
-    // when the selected profile is the owner's self profile.
-    if (patientProfile.relationship === "self" && shouldQueryMedicalRecords()) {
-      const userRecords = await MedicalRecord.find({
-        userId: owner._id,
+    const accountOwnerId = req.accountOwnerId || owner._id;
+
+    // Query medical records strictly for the resolved active patient profile.
+    if (shouldQueryMedicalRecords()) {
+      const patientRecords = await MedicalRecord.find({
+        accountOwnerId,
+        patientProfileId: patientProfile._id,
       })
         .sort({ recordDate: -1, createdAt: -1 })
         .select(
@@ -49,7 +50,7 @@ const getDashboardSummary = async (req, res) => {
 
       const uniqueMedicines = new Set();
 
-      for (const record of userRecords) {
+      for (const record of patientRecords) {
         if (record.recordType === "prescription") {
           totalPrescriptions += 1;
         } else if (record.recordType === "lab_report") {
@@ -71,7 +72,7 @@ const getDashboardSummary = async (req, res) => {
       }
 
       activeMedicationsCount = uniqueMedicines.size;
-      recentRecords = userRecords.slice(0, 5);
+      recentRecords = patientRecords.slice(0, 5);
     }
 
     const summaryData = {

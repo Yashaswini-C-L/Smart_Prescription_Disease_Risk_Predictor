@@ -5,6 +5,11 @@ import UploadPrescription from './UploadPrescription';
 import UploadLabReport from './UploadLabReport';
 import RecordDetail from './RecordDetail';
 import { recordService } from '../services/recordService';
+import { usePatient } from '../services/PatientContext';
+
+jest.mock('../services/PatientContext', () => ({
+  usePatient: jest.fn()
+}));
 
 jest.mock('../services/recordService', () => ({
   recordService: {
@@ -27,9 +32,27 @@ jest.mock('../services/recordService', () => ({
   })
 }));
 
+const JOHN_SELF_ID = '673cf9010000000000000011';
+const PRIYA_PARENT_ID = '673cf9010000000000000012';
+
+const johnPatient = {
+  _id: JOHN_SELF_ID,
+  name: 'John',
+  relationship: 'self',
+  isActive: true
+};
+
+const priyaPatient = {
+  _id: PRIYA_PARENT_ID,
+  name: 'Priya Sharma',
+  relationship: 'parent',
+  isActive: true
+};
+
 const sampleRecords = [
   {
     _id: '673d0a000000000000000001',
+    patientProfileId: JOHN_SELF_ID,
     recordType: 'prescription',
     title: 'Cardiology Visit',
     recordDate: '2026-11-20T00:00:00.000Z',
@@ -42,6 +65,7 @@ const sampleRecords = [
   },
   {
     _id: '673d0a000000000000000002',
+    patientProfileId: JOHN_SELF_ID,
     recordType: 'lab_report',
     title: 'Lipid Profile Panel',
     recordDate: '2026-11-10T00:00:00.000Z',
@@ -54,12 +78,37 @@ const sampleRecords = [
   }
 ];
 
-describe('Member 2: Medical Record Management Frontend', () => {
+const priyaRecords = [
+  {
+    _id: '673d0a000000000000000099',
+    patientProfileId: PRIYA_PARENT_ID,
+    recordType: 'lab_report',
+    title: 'Priya Thyroid Panel',
+    recordDate: '2026-11-21T00:00:00.000Z',
+    doctorOrLabName: 'Care Diagnostics',
+    disease: 'Hypothyroidism',
+    description: 'TSH checkup',
+    fileName: '',
+    fileUrl: '',
+    medicines: []
+  }
+];
+
+describe('Member 2: Medical Record Management Frontend (Patient-Scoped)', () => {
+  const refreshPatientsMock = jest.fn();
+
   beforeEach(() => {
     jest.clearAllMocks();
+    usePatient.mockReturnValue({
+      selectedPatientId: JOHN_SELF_ID,
+      selectedPatient: johnPatient,
+      loading: false,
+      error: '',
+      refreshPatients: refreshPatientsMock
+    });
   });
 
-  test('renders MedicalTimeline with combined records, filters, sort toggle, and delete confirmation', async () => {
+  test('renders MedicalTimeline with active patient badge, scoped queries, filters, sort toggle, and delete confirmation', async () => {
     recordService.getRecords.mockResolvedValue({ success: true, data: sampleRecords });
     recordService.deleteRecord.mockResolvedValue({ success: true, message: 'Record deleted successfully' });
 
@@ -77,6 +126,17 @@ describe('Member 2: Medical Record Management Frontend', () => {
       expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
     });
 
+    expect(screen.getByTestId('timeline-active-patient')).toHaveTextContent('John (Self)');
+    expect(recordService.getRecords).toHaveBeenCalledWith(
+      {
+        patientProfileId: JOHN_SELF_ID,
+        type: 'all',
+        sort: 'desc',
+        search: ''
+      },
+      expect.objectContaining({ signal: expect.any(Object) })
+    );
+
     expect(screen.getByText('Lipid Profile Panel')).toBeInTheDocument();
     expect(screen.getByText('Hypertension')).toBeInTheDocument();
     expect(screen.getByText('Aspirin')).toBeInTheDocument();
@@ -91,37 +151,165 @@ describe('Member 2: Medical Record Management Frontend', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Prescriptions' }));
     await waitFor(() => {
-      expect(recordService.getRecords).toHaveBeenLastCalledWith({
-        type: 'prescription',
-        sort: 'desc',
-        search: ''
-      });
+      expect(recordService.getRecords).toHaveBeenLastCalledWith(
+        {
+          patientProfileId: JOHN_SELF_ID,
+          type: 'prescription',
+          sort: 'desc',
+          search: ''
+        },
+        expect.objectContaining({ signal: expect.any(Object) })
+      );
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Newest First/i }));
     await waitFor(() => {
-      expect(recordService.getRecords).toHaveBeenLastCalledWith({
-        type: 'prescription',
-        sort: 'asc',
-        search: ''
-      });
+      expect(recordService.getRecords).toHaveBeenLastCalledWith(
+        {
+          patientProfileId: JOHN_SELF_ID,
+          type: 'prescription',
+          sort: 'asc',
+          search: ''
+        },
+        expect.objectContaining({ signal: expect.any(Object) })
+      );
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Delete Cardiology Visit/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm Delete/i }));
 
     await waitFor(() => {
-      expect(recordService.deleteRecord).toHaveBeenCalledWith('673d0a000000000000000001');
+      expect(recordService.deleteRecord).toHaveBeenCalledWith(
+        '673d0a000000000000000001',
+        JOHN_SELF_ID
+      );
     });
     expect(screen.queryByText('Cardiology Visit')).not.toBeInTheDocument();
   });
 
-  test('UploadPrescription submits manual disease, medicine details, and prescription metadata', async () => {
+  test('switching John -> Priya immediately clears John records and previews, aborts pending/stale requests, and displays Priya records only', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:http://localhost:3000/john-rx');
+    URL.revokeObjectURL = jest.fn();
+
+    let resolvePriya;
+    let priyaSignal;
+    let resolveJohnSecond;
+
+    recordService.getRecords
+      .mockResolvedValueOnce({ success: true, data: sampleRecords })
+      .mockImplementationOnce((_params, opts) => {
+        priyaSignal = opts?.signal;
+        return new Promise((resolve) => {
+          resolvePriya = resolve;
+        });
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveJohnSecond = resolve;
+          })
+      );
+
+    recordService.fetchRecordFileBlob.mockResolvedValue(
+      new Blob(['%PDF-1.4'], { type: 'application/pdf' })
+    );
+
+    try {
+      const { rerender } = render(
+        <MemoryRouter initialEntries={['/timeline']}>
+          <Routes>
+            <Route path="/timeline" element={<MedicalTimeline />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
+      });
+
+      // Open inline preview for John's document
+      fireEvent.click(screen.getByRole('button', { name: /View File/i }));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId('inline-file-preview-673d0a000000000000000001')
+        ).toBeInTheDocument();
+      });
+
+      // Switch to Priya Sharma: John's records and preview URL MUST disappear immediately
+      usePatient.mockReturnValue({
+        selectedPatientId: PRIYA_PARENT_ID,
+        selectedPatient: priyaPatient,
+        loading: false,
+        error: '',
+        refreshPatients: refreshPatientsMock
+      });
+      rerender(
+        <MemoryRouter initialEntries={['/timeline']}>
+          <Routes>
+            <Route path="/timeline" element={<MedicalTimeline />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      expect(screen.getByText('Loading medical timeline...')).toBeInTheDocument();
+      expect(screen.queryByText('Cardiology Visit')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('inline-file-preview-673d0a000000000000000001')
+      ).not.toBeInTheDocument();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost:3000/john-rx');
+      expect(screen.getByTestId('timeline-active-patient')).toHaveTextContent('Priya Sharma (Parent)');
+
+      // Rapid switch back to John BEFORE Priya finishes -> Priya's request must abort
+      usePatient.mockReturnValue({
+        selectedPatientId: JOHN_SELF_ID,
+        selectedPatient: johnPatient,
+        loading: false,
+        error: '',
+        refreshPatients: refreshPatientsMock
+      });
+      rerender(
+        <MemoryRouter initialEntries={['/timeline']}>
+          <Routes>
+            <Route path="/timeline" element={<MedicalTimeline />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      expect(priyaSignal.aborted).toBe(true);
+
+      resolveJohnSecond({ success: true, data: sampleRecords });
+      await waitFor(() => {
+        expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
+      });
+
+      // Stale Priya response arrives late -> MUST NOT overwrite John's timeline
+      resolvePriya({ success: true, data: priyaRecords });
+      await waitFor(() => {
+        expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Priya Thyroid Panel')).not.toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
+
+  test('UploadPrescription shows active patient and submits selected patientProfileId (Priya)', async () => {
+    usePatient.mockReturnValue({
+      selectedPatientId: PRIYA_PARENT_ID,
+      selectedPatient: priyaPatient,
+      loading: false,
+      error: '',
+      refreshPatients: refreshPatientsMock
+    });
+
     recordService.uploadRecord.mockResolvedValue({
       success: true,
       message: 'Medical record uploaded successfully'
     });
-    recordService.getRecords.mockResolvedValue({ success: true, data: sampleRecords });
+    recordService.getRecords.mockResolvedValue({ success: true, data: priyaRecords });
 
     render(
       <MemoryRouter initialEntries={['/timeline/upload-prescription']}>
@@ -132,20 +320,24 @@ describe('Member 2: Medical Record Management Frontend', () => {
       </MemoryRouter>
     );
 
+    expect(screen.getByTestId('upload-active-patient')).toHaveTextContent(
+      'Uploading for: Priya Sharma (Parent)'
+    );
+
     fireEvent.change(screen.getByLabelText(/Prescription Title \*/i), {
-      target: { value: 'Diabetes Follow-up Rx' }
+      target: { value: 'Priya Thyroid Follow-up Rx' }
     });
     fireEvent.change(screen.getByLabelText(/Disease \/ Condition Information/i), {
-      target: { value: 'Type 2 Diabetes' }
+      target: { value: 'Hypothyroidism' }
     });
     fireEvent.change(screen.getByLabelText('Medicine 1 name'), {
-      target: { value: 'Metformin' }
+      target: { value: 'Levothyroxine' }
     });
     fireEvent.change(screen.getByLabelText('Medicine 1 dosage'), {
-      target: { value: '500mg' }
+      target: { value: '50mcg' }
     });
     fireEvent.change(screen.getByLabelText(/Clinical Description/i), {
-      target: { value: 'Take with meals' }
+      target: { value: 'Take before breakfast' }
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Save Prescription/i }));
@@ -154,15 +346,17 @@ describe('Member 2: Medical Record Management Frontend', () => {
       expect(recordService.uploadRecord).toHaveBeenCalledTimes(1);
     });
 
-    const submitted = recordService.uploadRecord.mock.calls[0][0];
+    const [submitted, passedPatientId] = recordService.uploadRecord.mock.calls[0];
+    expect(passedPatientId).toBe(PRIYA_PARENT_ID);
+    expect(submitted.get('patientProfileId')).toBe(PRIYA_PARENT_ID);
     expect(submitted.get('recordType')).toBe('prescription');
-    expect(submitted.get('title')).toBe('Diabetes Follow-up Rx');
-    expect(submitted.get('disease')).toBe('Type 2 Diabetes');
-    expect(submitted.get('description')).toBe('Take with meals');
-    expect(submitted.get('medicines')).toContain('Metformin');
+    expect(submitted.get('title')).toBe('Priya Thyroid Follow-up Rx');
+    expect(submitted.get('disease')).toBe('Hypothyroidism');
+    expect(submitted.get('description')).toBe('Take before breakfast');
+    expect(submitted.get('medicines')).toContain('Levothyroxine');
   });
 
-  test('UploadLabReport submits lab_report metadata and hides medicine inputs', async () => {
+  test('UploadLabReport submits lab_report metadata for selected patient and hides medicine inputs', async () => {
     recordService.uploadRecord.mockResolvedValue({
       success: true,
       message: 'Medical record uploaded successfully'
@@ -179,6 +373,7 @@ describe('Member 2: Medical Record Management Frontend', () => {
     );
 
     expect(screen.queryByLabelText('Medicine 1 name')).not.toBeInTheDocument();
+    expect(screen.getByTestId('upload-active-patient')).toHaveTextContent('Uploading for: John (Self)');
 
     fireEvent.change(screen.getByLabelText(/Laboratory Report Title \*/i), {
       target: { value: 'HbA1c Diagnostic Report' }
@@ -193,22 +388,93 @@ describe('Member 2: Medical Record Management Frontend', () => {
       expect(recordService.uploadRecord).toHaveBeenCalledTimes(1);
     });
 
-    const submitted = recordService.uploadRecord.mock.calls[0][0];
+    const [submitted, passedPatientId] = recordService.uploadRecord.mock.calls[0];
+    expect(passedPatientId).toBe(JOHN_SELF_ID);
+    expect(submitted.get('patientProfileId')).toBe(JOHN_SELF_ID);
     expect(submitted.get('recordType')).toBe('lab_report');
     expect(submitted.get('title')).toBe('HbA1c Diagnostic Report');
     expect(submitted.get('description')).toBe('HbA1c 6.4% measured');
   });
 
-  test('RecordDetail renders individual record view and supports authorized deletion', async () => {
-    recordService.getRecordById.mockResolvedValue({
-      success: true,
-      data: sampleRecords[0]
-    });
+  test('RecordDetail enforces selected patientProfileId, clears details on profile switch, and supports authorized deletion', async () => {
+    recordService.getRecordById
+      .mockResolvedValueOnce({
+        success: true,
+        data: sampleRecords[0]
+      })
+      .mockRejectedValueOnce({
+        response: { status: 404, data: { message: 'Medical record not found' } }
+      });
     recordService.deleteRecord.mockResolvedValue({
       success: true,
       message: 'Record deleted successfully'
     });
     recordService.getRecords.mockResolvedValue({ success: true, data: [sampleRecords[1]] });
+
+    const { rerender, unmount } = render(
+      <MemoryRouter initialEntries={['/timeline/673d0a000000000000000001']}>
+        <Routes>
+          <Route path="/timeline/:id" element={<RecordDetail />} />
+          <Route path="/timeline" element={<MedicalTimeline />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
+    });
+
+    expect(recordService.getRecordById).toHaveBeenCalledWith(
+      '673d0a000000000000000001',
+      JOHN_SELF_ID,
+      expect.objectContaining({ signal: expect.any(Object) })
+    );
+    expect(screen.getByTestId('record-detail-active-patient')).toHaveTextContent('John (Self)');
+    expect(screen.getByText('Hypertension')).toBeInTheDocument();
+    expect(screen.getByText('Aspirin')).toBeInTheDocument();
+    expect(screen.getByText('Take after breakfast')).toBeInTheDocument();
+
+    // Switch to Priya while viewing John's record detail -> clears John's record & receives 404
+    usePatient.mockReturnValue({
+      selectedPatientId: PRIYA_PARENT_ID,
+      selectedPatient: priyaPatient,
+      loading: false,
+      error: '',
+      refreshPatients: refreshPatientsMock
+    });
+    rerender(
+      <MemoryRouter initialEntries={['/timeline/673d0a000000000000000001']}>
+        <Routes>
+          <Route path="/timeline/:id" element={<RecordDetail />} />
+          <Route path="/timeline" element={<MedicalTimeline />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Record Unavailable')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Cardiology Visit')).not.toBeInTheDocument();
+    expect(recordService.getRecordById).toHaveBeenLastCalledWith(
+      '673d0a000000000000000001',
+      PRIYA_PARENT_ID,
+      expect.objectContaining({ signal: expect.any(Object) })
+    );
+
+    unmount();
+
+    // Re-render as John and verify delete passes JOHN_SELF_ID
+    usePatient.mockReturnValue({
+      selectedPatientId: JOHN_SELF_ID,
+      selectedPatient: johnPatient,
+      loading: false,
+      error: '',
+      refreshPatients: refreshPatientsMock
+    });
+    recordService.getRecordById.mockResolvedValueOnce({
+      success: true,
+      data: sampleRecords[0]
+    });
 
     render(
       <MemoryRouter initialEntries={['/timeline/673d0a000000000000000001']}>
@@ -223,15 +489,14 @@ describe('Member 2: Medical Record Management Frontend', () => {
       expect(screen.getByText('Cardiology Visit')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Hypertension')).toBeInTheDocument();
-    expect(screen.getByText('Aspirin')).toBeInTheDocument();
-    expect(screen.getByText('Take after breakfast')).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('button', { name: /Delete Record/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm Delete/i }));
 
     await waitFor(() => {
-      expect(recordService.deleteRecord).toHaveBeenCalledWith('673d0a000000000000000001');
+      expect(recordService.deleteRecord).toHaveBeenCalledWith(
+        '673d0a000000000000000001',
+        JOHN_SELF_ID
+      );
     });
   });
 
@@ -308,6 +573,10 @@ describe('Member 2: Medical Record Management Frontend', () => {
       expect(screen.getByTitle('Cardiology Visit')).toHaveAttribute(
         'src',
         'blob:http://localhost:3000/mock-doc'
+      );
+      expect(recordService.fetchRecordFileBlob).toHaveBeenCalledWith(
+        '673d0a000000000000000001',
+        JOHN_SELF_ID
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Download$/i }));
