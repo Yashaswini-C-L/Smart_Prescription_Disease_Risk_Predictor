@@ -6,7 +6,7 @@ const { protect } = require('../middleware/authMiddleware');
 const { getUserProfile, loginUser } = require('../controllers/authController');
 const { getPatientProfiles } = require('../controllers/patientController');
 const { validateLogin } = require('../middleware/validator');
-const router = require('../routes/interactionRoutes');
+const patientRouter = require('../routes/interactionRoutes');
 
 function createDevApp() {
   const app = express();
@@ -16,6 +16,16 @@ function createDevApp() {
   app.post('/api/auth/login', validateLogin, loginUser);
   app.get('/api/auth/profile', protect, getUserProfile);
   app.get('/api/patients', protect, getPatientProfiles);
+  let router = patientRouter;
+  if (process.env.DDI_DEMO === '1') {
+    require('./ddiLocal').validateLocalTarget();
+    const { getDemoPrescriptions } = require('./ddiDemoSource');
+    router = patientRouter.createInteractionRouter(getDemoPrescriptions);
+    app.use('/api/interactions', (req, res, next) => {
+      res.set('X-DDI-Demo', 'DEMO DATA, local only');
+      next();
+    });
+  }
   app.use('/api/interactions', router);
   app.use('/api/interactions', router.handleError);
   app.use((req, res) => res.status(404).json({ success: false, message: 'Local preview endpoint not available' }));
