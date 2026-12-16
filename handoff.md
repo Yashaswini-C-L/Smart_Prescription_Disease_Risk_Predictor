@@ -1,0 +1,154 @@
+# Module 3 final handoff — Drug Interaction Detection
+
+**Smart Prescription & Disease Risk Predictor** · [Merged implementation, PR #7](https://github.com/Yashaswini-C-L/Smart_Prescription_Disease_Risk_Predictor/pull/7)
+
+The dashboard and the protected `/interactions` page are integrated. Both read the selected profile’s saved prescriptions from Member 2’s medical records. The router, sidebar and dashboard card are already mounted. No additional result collection or migration is needed.
+
+**Before release**, the database owner should confirm whether the shared DDInter catalog has been imported and verified. Follow the [import procedure](#shared-database-import) if needed. Local tests used a separate database and cannot establish the shared database’s status.
+
+[Release checklist](to-do.md) · [Maintenance notes](agent.md) · [API contract](docs/ddi/09-api.md) · [Frontend guide](docs/ddi/10-frontend.md) · [Prescription source](docs/ddi/11-integration-contract.md)
+
+## What the results mean
+
+- Each saved prescription is checked independently. The same pair in two prescriptions counts twice. **Interactions across different prescriptions are not detected.** A saved prescription does not establish current use.
+- The checker uses exact standardized generic names. It leaves ambiguous and unrecognized entries unchecked. Brand matching and automatic acceptance of suggestions are disabled.
+- A prescription with fewer than two matched medicines is unchecked. A pair with no record means “No interaction found in this database”. An unknown severity means “Recorded, severity not classified.” DDInter supplies severity only, without descriptions.
+- Results are limited by DDInter coverage and are not medical advice. Consult a doctor or pharmacist before changing any medicine.
+
+## Data flow and API
+
+Member 1’s authentication middleware identifies the account. The profile middleware verifies that the selected profile belongs to that account and is active. In [prescriptionSource.js](backend/services/ddi/prescriptionSource.js), `prescriptionFilter(accountOwnerId, patientProfileId)` applies both checks to counts and reads. Only prescription records qualify. Lab reports are excluded. Never infer active medication use from dates or free-text duration.
+
+| Authenticated GET endpoint | Purpose |
+| --- | --- |
+| `/api/interactions/summary?patientProfileId=<id>` | Counts and individual results for the latest 20 prescriptions, with the full total and a truncation flag. |
+| `/api/interactions/prescriptions?patientProfileId=<id>&page=1&limit=20` | Newest-first history, up to 20 per page. The API also supports cursors. |
+| `/api/interactions/meta` | Dataset version, attribution and disclaimer. No profile selector required. |
+
+Results are computed on request. Keep the empty profile, unavailable catalog and failed request states distinct. Never display missing data as zero interactions. Manual medicine browsing remains disabled.
+
+## Dashboard integration
+
+`frontend/src/pages/Dashboard.jsx` renders one `<InteractionSummaryCard />` beneath the three remaining statistics. The old “Active Interactions” tile was removed. The dashboard controller still returns a fixed zero in `stats.drugInteractionsDetected`. The UI ignores this field.
+
+The card uses the authenticated client to request `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>`. It resets on account or profile changes and cancels the previous request. The summary covers the latest 20 saved prescriptions and shows the total available. The protected `/interactions` page uses the same component with `showPrescriptions` for paginated details. No additional dashboard request or mount is needed.
+
+### Local dashboard verification
+
+The production build compiled and all 103 frontend tests passed across 14 suites. The dashboard regression tests cover the selected profile, missing profile and empty state. The account reactivation test checks its own status banner while the card announces its loading state independently.
+
+Chromium 149 and Firefox 151 each passed at 360, 768 and 1280 px using the production build, Express and local MongoDB. The temporary records used a major pair from the local DDInter catalog.
+
+| Profile scenario | Dashboard and interaction page |
+| --- | --- |
+| Both medicines in one prescription | 1 analyzed, 1 with interactions, 0 unchecked, 1 major interaction |
+| Same medicines split between two prescriptions | 0 analyzed, 0 with interactions, 2 unchecked |
+
+Switching back restored the first profile’s counts. The lab report was excluded. Neither screen overflowed horizontally. Chromium also showed the empty state before records were added. The temporary account, two profiles and four records were removed. No shared database was used.
+
+## Additional verification
+
+The backend suite passed **171/171 tests across 24 suites** in the 17 December 2026 run. The request monitor recorded 143 fixed-path audit entries for 143 HTTP requests and zero writes. Tests covered foreign and archived profiles, unavailable catalogs, unmatched names and pagination. With 21 prescriptions, 20 entered the summary window and one remained available in history.
+
+Earlier browser checks also confirmed that an expired token redirected to login and that fixture medicine names did not appear in local storage. The [dashboard checks](#dashboard-integration) above include the latest frontend results.
+
+## Environment and setup
+
+Run `npm ci` in both `backend/` and `frontend/`. Configure the environment below, then run `npm start` in each directory using separate terminals. For local work, use a dedicated local database populated with the verified reference catalog. The integrated app runs without the Vite preview.
+
+| Variable | Purpose |
+| --- | --- |
+| MONGODB_URI | Explicit team database URI for normal backend/import/verify; no built-in fallback |
+| JWT_SECRET | Existing Member 1 auth; privately supplied random secret, at least 32 characters, not a known placeholder |
+| JWT_EXPIRES_IN | Existing token expiry; default 7d; use short duration only for local expiry tests |
+| PORT | Existing backend port, default 5000 |
+| CLIENT_URL | Existing permitted frontend CORS origin, default http://localhost:3000; configure deployment origin |
+| NODE_ENV | Existing runtime mode; local harness rejects production |
+| REACT_APP_API_URL | Existing frontend API base including /api; never include credentials in this public build setting |
+| TEST_MONGODB_URI | Tests only: loopback populated _dev/_test database, no query options |
+| DDI_LOCAL_MONGODB_URI | Isolated preview only; same local restrictions, no fallback to shared URI |
+| DDI_DEV_PASSWORD | Optional private password for the dedicated local preview fixture account |
+| DDI_DEV_PORT | Optional harness port; default 5001; update only preview proxy if overriding |
+
+Supply secrets privately. The import and verification scripts read `MONGODB_URI` from the process environment. Keep populated environment files out of Git. See [local development notes](backend/dev/README.md) for the optional preview.
+
+## Shared database import
+
+Obtain the eight approved, unchanged CSVs through DDInter's official download route as described in [license and citation notes](docs/ddi/02-license-notes.md). Place them in repository-root `data/raw/ddinter/`: `ddinter_downloads_code_A.csv`, B, D, H, L, P, R and V with the same filename pattern. Raw files and import logs are gitignored. The importer pins the inspected SHA-256 snapshot; different source files must be inspected and approved, not forced through by editing the hash/counts.
+
+Before touching the shared database, the team database owner must approve the target and import window. Privately set MONGODB_URI to the intended database, ensure backups/restore arrangements for any existing reference collections, and stop on conflicts rather than deleting data. No shared database has been connected to or imported during this handoff.
+
+From `backend/` in PowerShell
+
+```powershell
+npm.cmd run ddi:import -- '--dry-run'
+if ($LASTEXITCODE -ne 0) { throw 'Dry run failed; stop before connecting.' }
+```
+
+This parses all eight files, writes the local gitignored normalization/duplicate audit log, reports counts and makes **no database connection**. Inspect the output and log. Expected 1939 unique medicines, 160235 unique canonical pairs; severity counts below.
+
+Next, use a read-only connection to report the actual database name (URI/credentials are never printed). Disable model auto-creation for this preflight:
+
+```powershell
+node -e 'const m=require("mongoose");(async()=>{if(!process.env.MONGODB_URI)throw Error();await m.connect(process.env.MONGODB_URI,{autoCreate:false,autoIndex:false});console.log("Database name:",m.connection.name);await m.disconnect()})().catch(()=>{console.error("Database preflight failed");process.exitCode=1})'
+if ($LASTEXITCODE -ne 0) { throw 'Database preflight failed.' }
+```
+
+Compare the printed name and the privately configured host with the team-approved target. **The importer itself has no interactive database-name confirmation or local-only guard.** The operator must perform that check before the next write command, in the same shell without changing MONGODB_URI. For an explicit manual gate:
+
+```powershell
+$ddiApprovedDatabase = Read-Host 'Enter the team-approved database name just verified'
+$ddiConfirmedDatabase = Read-Host 'Re-enter that database name to authorize the import'
+if ([string]::IsNullOrWhiteSpace($ddiApprovedDatabase) -or $ddiApprovedDatabase -cne $ddiConfirmedDatabase) { throw 'Import not confirmed.' }
+npm run ddi:import
+if ($LASTEXITCODE -ne 0) { throw 'Import failed; investigate without deleting records.' }
+npm run ddi:verify
+if ($LASTEXITCODE -ne 0) { throw 'Verification failed; do not release the module.' }
+```
+
+The manual gate records operator intent, not an independent URI comparison; the preceding live database-name check remains mandatory. The importer creates required indexes and upserts in batches of 1000. It does not erase collections. A conflicting existing document can cause a unique-index error; investigate rather than forcing a replacement. Re-running the exact snapshot is idempotent, as tested in Task 3. Restart application processes after importing/updating the catalog because the resolver caches reference names in memory.
+
+| Verification | Expected |
+| --- | ---: |
+| Medicines | 1939 |
+| Interaction documents / unique pairs | 160235 / 160235 |
+| Major | 26914 |
+| Moderate | 96675 |
+| Minor | 6833 |
+| Unknown | 29813 |
+| Missing/mismatched medicines, reversed/duplicate/self pairs, dangling references, missing CSV pairs, provenance mismatches | 0 each |
+
+Verifier also checks medicine _id/searchName indexes, unique medicineA+medicineB index and five random real CSV pairs. Collection names are exactly `medicines` and `druginteractions`; do not rename them. Unknown is 29,813 / 160,235 = **18.61%** of unique recorded pairs, not a low-risk category.
+
+## Test commands
+
+The commands below use PowerShell on Windows.
+
+Populate a dedicated local reference database first. Never set TEST_MONGODB_URI to the shared database. Run from `backend/`.
+
+```powershell
+$env:TEST_MONGODB_URI='mongodb://127.0.0.1:27183/smart_risk_ddi_dev'
+node -e 'process.env.JWT_SECRET=require("node:crypto").randomBytes(48).toString("hex");const r=require("node:child_process").spawnSync("npm.cmd",["test"],{stdio:"inherit",env:process.env,shell:true});process.exit(r.status??1)'
+```
+
+The test JWT secret exists only in the child environment. API tests create/delete their isolated auth fixture and monitor endpoint writes. Other Member 1 suites use mocks. Do not run ddi:import against a shared environment just to execute tests.
+
+Run from `frontend/`.
+
+```powershell
+$env:CI='true'
+npm.cmd test -- --watchAll=false --runInBand
+npm run build
+```
+
+## Release checks
+
+- Run `npm audit --omit=dev` and `npm audit` separately in both application directories. [Task 9 close-out](docs/ddi/14-closeout.md) records the historical findings. Review critical and high findings with the team before deployment and test major upgrades separately.
+- Repeat the profile-switch test on the deployed build using designated test accounts. Check unavailable-catalog handling in an isolated test environment. Safari and assistive-technology checks remain open.
+- Keep the [DDInter attribution](docs/ddi/02-license-notes.md) in the application and report. Keep raw CSV files, import logs, credentials and patient documents out of Git.
+
+## Optional preview cleanup
+
+The integrated application does not need `frontend/ddi-preview.html`, `frontend/src/ddi-preview.jsx` or `frontend/vite.config.mjs`. If the team retires the preview, remove those files together with the preview scripts and Vite dependency entries. Keep the DDI page, components, services and tests.
+
+The harness in `backend/dev/` is for local development only. Never deploy its fixture or token scripts. Use the shared Express application for normal operation.
