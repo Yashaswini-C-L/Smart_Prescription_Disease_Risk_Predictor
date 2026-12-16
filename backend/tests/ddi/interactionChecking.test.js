@@ -15,10 +15,10 @@ const severities = ['major', 'moderate', 'minor', 'unknown'];
 const keyFor = (first, second) => [first, second].sort().join('/');
 const rejectsWith = code => error => error.code === code;
 async function collectionNames() {
-  // The HTTP suite creates/removes its own users fixture concurrently under npm test.
+  // The HTTP suite creates/removes its own users, profiles and records concurrently under npm test.
   // Its command monitor proves that endpoints write nothing, including to users.
   return (await mongoose.connection.db.listCollections().toArray())
-    .map(c => c.name).filter(name => name !== 'users').sort();
+    .map(c => c.name).filter(name => !['users', 'patientprofiles', 'medicalrecords'].includes(name)).sort();
 }
 
 before(async () => {

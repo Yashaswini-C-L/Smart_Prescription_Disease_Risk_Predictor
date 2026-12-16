@@ -5,7 +5,9 @@ const {
 } = require('../controllers/interactionController');
 const { DISCLAIMER } = require('../services/ddi/interactionChecking');
 
-const { getCurrentPrescriptions } = require('../services/ddi/prescriptionSource');
+const { getSavedPrescriptions } = require('../services/ddi/prescriptionSource');
+const { resolvePatientContext } = require('../middleware/patientContextMiddleware');
+const { apiLimiter } = require('../middleware/rateLimiter');
 const paths = new Set(['/medicines/search', '/resolve', '/check', '/meta', '/summary', '/prescriptions']);
 const methods = new Set(['GET', 'POST', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']);
 const prepared = Symbol('interactionResponsePrepared');
@@ -20,7 +22,7 @@ function prepareResponse(req, res) {
   res.set('Cache-Control', 'no-store');
   const originalJson = res.json;
   res.json = function (body) {
-    const payload = this.statusCode >= 500 && this.statusCode !== 503
+    const payload = this.statusCode >= 500
       ? { success: false, message: 'Internal server error' }
       : body;
     return originalJson.call(this, { ...payload, disclaimer: DISCLAIMER });
@@ -43,13 +45,13 @@ function handleError(error, req, res, next) {
   return res.status(500).json({ success: false, message: 'Internal server error' });
 }
 
-function createInteractionRouter(source = getCurrentPrescriptions, { manual = false } = {}) {
+function createInteractionRouter(source = getSavedPrescriptions, { manual = false } = {}) {
   const router = express.Router();
   router.use((req, res, next) => { prepareResponse(req, res); next(); });
   router.use(protect);
   router.use(express.json({ limit: '10kb' }));
-  router.get('/prescriptions', prescriptionController(source));
-  router.get('/summary', prescriptionController(source, true));
+  router.get('/prescriptions', apiLimiter, resolvePatientContext(), prescriptionController(source));
+  router.get('/summary', apiLimiter, resolvePatientContext(), prescriptionController(source, true));
   router.get('/meta', getMetadata);
   // Retain legacy coverage in isolated tests. No patient-facing catalog access.
   if (manual) {

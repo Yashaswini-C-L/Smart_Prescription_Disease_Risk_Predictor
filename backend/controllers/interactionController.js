@@ -3,30 +3,100 @@ const standardization = require('../services/ddi/standardization');
 const interactions = require('../services/ddi/interactionChecking');
 
 const { analyzePrescriptions, summarizeAnalyses } = require('../services/ddi/prescriptionAnalysis');
-const { PrescriptionSourceNotConnectedError } = require('../services/ddi/prescriptionSource');
+const DrugInteraction = require('../models/DrugInteraction');
+const { PrescriptionSourceError } = require('../services/ddi/prescriptionSource');
 
-const MAX_PRESCRIPTIONS = 20;
+const SUMMARY_WINDOW = 20;
+const PAGE_LIMIT = 20;
+const label = 'Interactions found in saved prescriptions';
+const note = 'Based on saved prescriptions. This does not confirm that you are currently taking these medicines.';
 
-function prescriptionController(getCurrentPrescriptions, summaryOnly = false) {
+function readNumber(value, fallback, max) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || Number(value) > max) {
+    invalid('Invalid page or limit. Page must be positive and limit must be between 1 and 20.');
+  }
+  return Number(value);
+}
+
+function readCursor(value) {
+  if (value === undefined) return null;
+  try {
+    if (typeof value !== 'string' || !/^[\w-]{1,180}$/.test(value)) throw new Error();
+    const { recordDate, id } = JSON.parse(Buffer.from(value, 'base64url').toString());
+    const date = new Date(recordDate);
+    if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id) || date.toISOString() !== recordDate) throw new Error();
+    return { date, id };
+  } catch {
+    invalid('Invalid prescription cursor.');
+  }
+}
+
+function readWindow(req, summary) {
+  const allowed = summary ? ['patientProfileId'] : ['patientProfileId', 'page', 'limit', 'cursor'];
+  if (Object.keys(req.query).some(k => !allowed.includes(k)) ||
+      req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0) {
+    invalid('Unsupported query parameter or request body.');
+  }
+  if (summary) return { page: 1, limit: SUMMARY_WINDOW, cursor: null };
+  const cursor = readCursor(req.query.cursor);
+  if (cursor && req.query.page !== undefined) invalid('Use either page or cursor.');
+  const limit = readNumber(req.query.limit, PAGE_LIMIT, PAGE_LIMIT);
+  const page = readNumber(req.query.page, 1, Math.floor(Number.MAX_SAFE_INTEGER / limit));
+  return { page, limit, cursor };
+}
+
+async function datasetReason() {
+  const version = interactions.getReferenceMetadata().datasetVersion;
+  const [medicines, pairs, matching] = await Promise.all([
+    Medicine.countDocuments(), DrugInteraction.countDocuments(),
+    DrugInteraction.countDocuments({ source: 'DDInter', sourceVersion: version })
+  ]);
+  if (!medicines) return 'medicine_catalog_missing';
+  if (!pairs) return 'interaction_catalog_missing';
+  return medicines === 1939 && pairs === 160235 && matching === pairs
+    ? null : 'dataset_incomplete_or_mismatched';
+}
+
+function prescriptionController(source, summary = false) {
   return async (req, res) => {
     try {
-      if (Object.keys(req.query).length || req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0) {
-        invalid('This endpoint accepts no query parameters or request body.');
+      const window = readWindow(req, summary);
+      const { limit, page, cursor } = window;
+      const profile = req.patientProfile._id;
+      const { total, records, hasMore } = await source(req.user._id, profile, window);
+      const reason = await datasetReason();
+      const prescriptions = reason ? [] : await analyzePrescriptions(records);
+      const data = {
+        patientProfileId: String(profile), label, note, totalPrescriptions: total,
+        analysisStatus: reason ? 'unavailable' : total ? 'available' : 'empty',
+        datasetReason: reason, prescriptions
+      };
+      if (summary) {
+        const totals = reason ? {
+          prescriptionsAnalyzed: null, prescriptionsWithInteractions: null,
+          prescriptionsNotChecked: null, severityTotals: null, highestSeverity: null
+        } : summarizeAnalyses(prescriptions);
+        Object.assign(data, totals, {
+          boundedToLatest: SUMMARY_WINDOW, truncated: hasMore, hasMorePrescriptions: hasMore,
+          computedAt: reason ? null : new Date().toISOString()
+        });
+      } else {
+        const last = records.at(-1);
+        const nextCursor = hasMore && !reason
+          ? Buffer.from(JSON.stringify({ recordDate: last.date, id: last.id })).toString('base64url') : null;
+        data.pagination = {
+          page: cursor ? null : page, limit, total, totalPages: Math.ceil(total / limit),
+          returned: prescriptions.length, hasMore, nextCursor
+        };
+        data.batch = { batchLimit: PAGE_LIMIT };
       }
-      const records = await getCurrentPrescriptions(req.user._id);
-      if (!Array.isArray(records)) throw new TypeError('Invalid prescription source response');
-      if (records.length > MAX_PRESCRIPTIONS) {
-        return res.status(422).json({ success: false, message: 'More than 20 current prescriptions. No analysis performed.' });
-      }
-      const prescriptions = await analyzePrescriptions(records);
-      return res.json({
-        success: true,
-        message: prescriptions.length ? 'Prescription analysis completed.' : 'No current prescriptions.',
-        data: summaryOnly ? summarizeAnalyses(prescriptions) : { prescriptions }
-      });
+      const message = reason ? 'Interaction reference data is unavailable.' :
+        total ? 'Saved prescription analysis completed.' : 'No saved prescriptions found for this patient profile.';
+      return res.json({ success: true, message, data });
     } catch (error) {
-      if (error instanceof PrescriptionSourceNotConnectedError) {
-        return res.status(503).json({ success: false, message: 'Prescription records are not connected yet.' });
+      if (error instanceof PrescriptionSourceError) {
+        return res.status(500).json({ success: false, message: 'Internal server error' });
       }
       return handleError(res, error);
     }
