@@ -10,6 +10,7 @@ import MedicalTimeline from './pages/MedicalTimeline';
 import UploadPrescription from './pages/UploadPrescription';
 import UploadLabReport from './pages/UploadLabReport';
 import RecordDetail from './pages/RecordDetail';
+import DrugInteractions from './pages/DrugInteractions';
 import Login from './pages/Login';
 import Register from './pages/Register';
 
@@ -72,16 +73,7 @@ function App() {
             <Route path="timeline/:id" element={<RecordDetail />} />
 
             {/* Reserved Module Routes for teammates */}
-            <Route
-              path="interactions"
-              element={
-                <ModulePlaceholder
-                  title="Drug-Drug Interaction Checker"
-                  member="Member 3"
-                  description="Real-time multi-drug safety checks and alert badges will be integrated here."
-                />
-              }
-            />
+            <Route path="interactions" element={<DrugInteractions />} />
             <Route
               path="risk-assessment"
               element={
