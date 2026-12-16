@@ -1,6 +1,6 @@
 # DDI API — Task 6
 
-Implemented and verified 15 December 2026 on `member3-drug-interaction`. The router is ready for Member 1 to mount; it is **not mounted in server.js**.
+Originally implemented and verified 15 December 2026 on `member3-drug-interaction` (prior to host integration). In current local `main` (`05c4371`; not yet pushed to `origin/main` at `ee99461`), `/api/interactions` and `.handleError` are mounted in `backend/server.js` and `<Route path="interactions" element={<DrugInteractions />} />` is registered inside the protected `Layout` routes in `frontend/src/App.jsx`. The mount notes below document the mounted wiring and error-adapter rationale.
 
 ## Member 1 conventions and scope
 
@@ -534,8 +534,18 @@ API_TEST_FIXTURE_CLEANUP PASS
 
 ## Postman and handoff
 
-Import [DDI.postman_collection.json](postman/DDI.postman_collection.json). Its `baseUrl` and `token` variables are blank placeholders. Set them privately after Member 1 mounts the router; use an active user's valid JWT. Do not save a real token or database URI into the collection. Requests contain only real reference-catalog examples and the deliberately unresolved Panadol test input.
+The DDI backend router (`/api/interactions` and `.handleError` in `backend/server.js`) and protected frontend route (`<Route path="interactions" element={<DrugInteractions />} />` in `frontend/src/App.jsx`) are integrated in local `main` through commit `05c4371` (**not yet pushed** to remote `origin/main` at `ee99461`).
 
-No new package, rate limiter, frontend, server edit, auth edit, patient-profile change, reference-data import or production migration was made. The existing generic-only, severity-only and pairwise limitations still apply.
+Import [DDI.postman_collection.json](postman/DDI.postman_collection.json). Its `baseUrl` and `token` variables are blank placeholders: set `baseUrl` to your running local backend instance (from local `main`) and set `token` privately using an active user's valid JWT. Do not save a real token or database URI into the collection. Requests contain only real reference-catalog examples and the deliberately unresolved Panadol test input, and require the DDInter dataset to be imported into the target local/approved database first (expected counts alone do not establish that the dataset is imported).
 
-Member 1 must add the documented route and error-adapter mounts. The team should retain the explicit distinction between these stateless reference checks and any future patient-specific persisted checks. No further ID decision is needed: using DDInter IDs was approved. Task 7 is not started; commits remain local and must not be pushed without instruction.
+No new package, rate limiter, auth edit, patient-profile change, reference-data import or production migration was made by this documentation update. The existing generic-only, severity-only and pairwise limitations still apply, and patient-specific saved-prescription checks remain separated from the four stateless reference endpoints. No further ID decision is needed: using DDInter IDs was approved.
+
+## Planned patient-scoped prescription endpoints (not yet implemented)
+
+Neither route below is mounted or implemented yet in local `main` (and Member 3's `backend/services/ddi/prescriptionAnalysis.js` helpers remain pending integration from `origin/member-3-drug-interactions` commit `2f644d1`). Both endpoints MUST execute `apiLimiter`, `protect`, and `resolvePatientContext()` (validating `?patientProfileId=<ObjectId>` against `req.accountOwnerId` and active `PatientProfile`, never `self`-only fallback). Only saved `recordType: 'prescription'` records for `req.patientProfile._id` are analyzed, and each prescription is evaluated independently (medicines are never pooled across different prescriptions). Results represent **Interactions found in saved prescriptions**, not current active medication use.
+
+- `GET /api/interactions/prescriptions?patientProfileId=<id>` uses deterministic keyset pagination (`recordDate DESC, _id DESC`, optional `limit` bounded by `DDI_PRESCRIPTION_BATCH_LIMIT`, and `cursor` encoding `{ recordDate, id }` so same-date records are never skipped or duplicated) and returns `{ success: true, message, data: { patientProfileId, analysisStatus, datasetReason, label, prescriptions, pagination, batch }, disclaimer }`.
+- `GET /api/interactions/summary?patientProfileId=<id>` evaluates a bounded recent-prescription window (without unbounded historical scans) and returns `{ success: true, message, data: { patientProfileId, analysisStatus, datasetReason, label, computedAt, prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity, boundedToLatest, truncated, hasMorePrescriptions, prescriptions }, disclaimer }`.
+- `analysisStatus` + `datasetReason` explicitly distinguish healthy `'available'` / `'empty'` states (verified against the expected readiness criteria of `1,939` `Medicine` docs and `160,235` `DrugInteraction` docs matching `DDInter` + pinned `DATASET_VERSION`—never from whether a single pair exists, and never assuming the dataset is imported without checking) from `'unavailable'` (`medicine_catalog_missing`, `interaction_catalog_missing`, `dataset_incomplete_or_mismatched`). Failed `MedicalRecord` database reads return generic `500` via the existing error envelope.
+
+See [11-integration-contract.md](11-integration-contract.md) for full request/response shapes, dashboard integration, and isolation rules.

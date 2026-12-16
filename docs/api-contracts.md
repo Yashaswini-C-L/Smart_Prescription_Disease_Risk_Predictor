@@ -54,18 +54,18 @@ This section defines the intended family-health ownership model. It must not be 
 
 ### 2.2 Transport rules for `patientProfileId`
 
-Do not introduce a custom patient-context HTTP header such as `X-Patient-Profile-Id`. For future patient-scoped endpoints, use the transport appropriate to the endpoint:
+Do not introduce a custom patient-context HTTP header such as `X-Patient-Profile-Id`. For patient-scoped endpoints, use the transport appropriate to the endpoint:
 
 | Endpoint category                        | Patient ID transport                                                               | Example                                                             |
 | ---------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Account-level operations                 | Omit it; use the authenticated `User`                                              | `PATCH /api/auth/archive-account`                                   |
 | Shared reference lookups                 | Omit it; reference data is not patient-specific                                    | `GET /api/interactions/medicines/search?q=...`                      |
 | Direct patient-profile resources         | URL path parameter                                                                 | `PUT /api/patients/:id`                                             |
-| Patient-specific reads and exports       | Query parameter                                                                    | `GET /api/dashboard/summary?patientProfileId=<id>` (implemented); `GET /api/records?patientProfileId=<id>` (**proposed for records**) |
-| Patient-specific create/check operations | Request body or multipart form field                                               | `POST /api/records` (**proposed for records**)                      |
-| Patient-specific sub-resource updates    | Body where appropriate, or derive from the persisted resource and verify ownership | `PUT /api/records/:id` (**proposed**)                               |
+| Patient-specific reads and exports       | Query parameter                                                                    | `GET /api/dashboard/summary?patientProfileId=<id>` (implemented); `GET /api/records?patientProfileId=<id>` (implemented in local `main` `085dcb2` / `05c4371`); `GET /api/interactions/prescriptions?patientProfileId=<id>` (**proposed**) |
+| Patient-specific create/check operations | Request body or multipart form field (or query parameter on `POST /api/records`)   | `POST /api/records` (implemented in local `main` `085dcb2` / `05c4371`) |
+| Patient-specific sub-resource reads/deletes | Query parameter alongside `:id` (and verify `{ accountOwnerId, patientProfileId }`) | `GET /api/records/:id?patientProfileId=<id>`, `DELETE /api/records/:id?patientProfileId=<id>` (implemented in local `main` `085dcb2` / `05c4371`) |
 
-**Current exception:** the implemented Member 2 medical-record endpoints are still scoped by `userId` and do not accept `patientProfileId`. See Section 4.
+**Current module status in local `main` (`05c4371`, not yet pushed to `origin/main` `ee99461`):** Family Management (Section 3.5), Dashboard (Section 3.6), and Medical Records (Section 4) enforce `resolvePatientContext()`. The four mounted `/api/interactions` endpoints (Section 5.2) are stateless reference endpoints; saved-prescription DDI (Section 5.5), ML risk assessment (Section 6), and clinical reports (Section 7) remain proposed.
 
 ### 2.3 Required validation for future patient-scoped endpoints
 
@@ -198,7 +198,7 @@ Successful responses use the standard success envelope. A missing or unowned pro
 - **Method:** `GET`
 - **Endpoint:** `/api/dashboard/summary?patientProfileId=<id>`
 - **Authentication:** Required; JWT-protected and rate-limited.
-- **Status:** Implemented (patient-profile scoped; medical records integrated for `self` profile).
+- **Status:** Implemented in local `main` (`05c4371`, not yet pushed to `origin/main` `ee99461`); patient-profile scoped across self and family profiles for medical records; DDI summary integration proposed.
 
 **Current behavior**
 
@@ -207,37 +207,48 @@ Successful responses use the standard success envelope. A missing or unowned pro
   - Malformed ObjectId: `400 Bad Request` (`Invalid patient profile ID`).
   - Missing, unowned, or archived profile: `404 Not Found` (`Patient profile not found`).
 - Returns `data.user` (`{ id, name, email }`) and `data.patient` (`{ _id, name, relationship, age, dateOfBirth, gender, bloodGroup, allergies, chronicConditions }`) sourced from the resolved `PatientProfile`.
-- When `patientProfile.relationship === 'self'`, `data.stats` (`totalPrescriptions`, `totalLabReports`, `activeMedicationsCount`) and `data.recentRecords` (up to 5 most recent records) are aggregated from `MedicalRecord` (`userId: owner._id`). For non-`self` family profiles, record counts remain `0` and `recentRecords` remains `[]` until `MedicalRecord` supports `patientProfileId`.
-- `drugInteractionsDetected` is `0`, `latestAssessment` is `null` (`assessmentStatus.available: false`), `riskTrend` is `[]`, and `healthRoadmapSummary` is `[]` (`roadmapStatus.available: false`).
+- `data.stats` (`totalPrescriptions`, `totalLabReports`, `activeMedicationsCount`) and `data.recentRecords` (up to 5 most recent records) are aggregated from `MedicalRecord` strictly scoped by `{ accountOwnerId, patientProfileId }` for every active self or family profile.
+- `drugInteractionsDetected` is currently a `0` placeholder, `latestAssessment` is `null` (`assessmentStatus.available: false`), `riskTrend` is `[]`, and `healthRoadmapSummary` is `[]` (`roadmapStatus.available: false`).
+
+**Proposed DDI dashboard integration (not yet implemented)**
+
+- Add `data.interactionSummary` recomputed on demand for the verified `req.patientProfile._id` using **only a bounded recent-prescription window** (`DASHBOARD_DDI_WINDOW_LIMIT`, e.g. most recent `20` `prescription` records ordered `recordDate DESC, _id DESC`; never an unbounded historical scan on every dashboard load, and never combining medicines across separate prescriptions or patients):
+  - `analysisStatus`: `'available' | 'empty' | 'unavailable'`
+  - `datasetReason`: `null | 'medicine_catalog_missing' | 'interaction_catalog_missing' | 'dataset_incomplete_or_mismatched'` (determined by explicit catalog health validation against the expected criteria of `1,939` medicines and `160,235` `DDInter` records matching `DATASET_VERSION`—never from whether a specific pair exists, and without assuming the dataset is already imported in any given database)
+  - `label`: `'Interactions found in saved prescriptions'` (never `'Current drug interactions'`)
+  - `prescriptionsAnalyzed`, `prescriptionsWithInteractions`, `prescriptionsNotChecked`, `severityTotals` (`{ major, moderate, minor, unknown }`), `highestSeverity`, `boundedToLatest`, `truncated`, `hasMorePrescriptions`, `computedAt`, `message`
+- When `analysisStatus === 'unavailable'`, `computedAt` and numeric totals are `null` (never fabricated `0`) while `/api/dashboard/summary` still returns HTTP `200 OK`. Full history uses paginated `GET /api/interactions/prescriptions`. See [docs/ddi/11-integration-contract.md](ddi/11-integration-contract.md).
 
 ---
 
 ## 4. Module 2: Medical Record Management
 
-**Status:** Implemented baseline; family-profile integration is not implemented  
-**Owner:** Member 2 (`member-2-medical-records`)
+**Status:** Implemented with patient-profile data isolation (`resolvePatientContext()`) in local `main` (`085dcb2` / `05c4371`; not yet pushed to `origin/main`)
 
-**Current ownership model:** Medical records are associated with the authenticated user through `userId`. The current `MedicalRecord` implementation does not contain `accountOwnerId` or `patientProfileId`.
+**Owner:** Member 2 (`member-2-medical-records`, integrated in local `main`)
+
+**Current ownership model:** Every medical record is immutably scoped by both `accountOwnerId` (authenticated `User`) and `patientProfileId` (verified active `PatientProfile` via `resolvePatientContext()`), with `userId` mirrored for migration compatibility. Client-supplied `userId` and `accountOwnerId` are ignored.
 
 **Integration dependencies**
 
-- **Module 1 (Dashboard):** consumes prescription counts, lab-report counts, medication counts, and recent records for the `self` profile; non-`self` family profiles return `0` / `[]` until `MedicalRecord` supports `patientProfileId`.
-- **Module 3 (Drug interactions):** can consume medicine names and dosage details from prescription records after an explicit integration is implemented.
+- **Module 1 (Dashboard):** consumes prescription counts, lab-report counts, medication counts, and recent records per `{ accountOwnerId, patientProfileId }` for all active self and family profiles.
+- **Module 3 (Drug interactions):** will consume `{ _id, recordDate, medicines }` from saved `recordType: 'prescription'` records per `{ accountOwnerId, patientProfileId }` once the saved-prescription integration contract is implemented.
 - **Module 4 (Risk and roadmap):** may use longitudinal record fields such as `disease`, `recordDate`, and `description` after the ML integration is implemented.
 
 ### 4.1 Upload prescription or lab report
 
 - **Method:** `POST`
-- **Endpoint:** `/api/records`
-- **Authentication:** Required.
+- **Endpoint:** `/api/records` (with `patientProfileId` in query or multipart form field)
+- **Authentication:** Required (`protect` + `resolvePatientContext()`).
 - **Content type:** `multipart/form-data`
 - **Status:** Implemented.
 
 **Form fields**
 
-| Field             | Requirement                       | Description                                                                     |
-| ----------------- | --------------------------------- | ------------------------------------------------------------------------------- |
-| `file`            | Optional/implementation-dependent | PDF, JPG, or PNG document; maximum 10 MB when supplied.                         |
+| Field              | Requirement                       | Description                                                                     |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------------- |
+| `patientProfileId` | Required                          | Active 24-hex ObjectId of a `PatientProfile` owned by the authenticated user.   |
+| `file`             | Optional/implementation-dependent | PDF, JPG, or PNG document; maximum 10 MB when supplied.                         |
 | `recordType`      | Required                          | `prescription` or `lab_report`.                                                 |
 | `recordDate`      | Required                          | Date in `YYYY-MM-DD` format.                                                    |
 | `title`           | Required                          | Record title, 2–150 characters.                                                 |
@@ -259,11 +270,11 @@ Example `medicines` value:
 ]
 ```
 
-**Important:** Do not send `patientProfileId` expecting it to select a family member. The current medical-record implementation does not support that field.
+**Patient-context validation:** Missing or malformed `patientProfileId` returns `400`, and an unowned, missing, or archived `patientProfileId` returns `404` (`Patient profile not found`), with any temporary multipart file cleaned up automatically.
 
 **Response:** `201 Created`
 
-The response contains the created record and its implemented fields, such as `_id`, `userId`, `recordType`, `title`, `recordDate`, `doctorOrLabName`, `disease`, `description`, file metadata/URL when a file is supplied, `medicines`, `createdAt`, and `updatedAt`. It does not return `accountOwnerId` or `patientProfileId`.
+The response contains the created record and its implemented fields, including `_id`, `accountOwnerId`, `patientProfileId`, `userId`, `recordType`, `title`, `recordDate`, `doctorOrLabName`, `disease`, `description`, file metadata/URL when a file is supplied, `medicines`, `createdAt`, and `updatedAt`.
 
 Illustrative response shape (optional fields depend on the submitted record):
 
@@ -273,6 +284,8 @@ Illustrative response shape (optional fields depend on the submitted record):
   "message": "Medical record uploaded successfully",
   "data": {
     "_id": "673d0a...",
+    "accountOwnerId": "673cf901...",
+    "patientProfileId": "673cfa01...",
     "userId": "673cf901...",
     "recordType": "prescription",
     "title": "Dr. Smith Consultation",
@@ -301,19 +314,20 @@ Illustrative response shape (optional fields depend on the submitted record):
 ### 4.2 Get medical-record timeline
 
 - **Method:** `GET`
-- **Endpoint:** `/api/records`
-- **Authentication:** Required.
+- **Endpoint:** `/api/records?patientProfileId=<id>`
+- **Authentication:** Required (`protect` + `resolvePatientContext()`).
 - **Status:** Implemented.
 
 **Query parameters**
 
-| Parameter | Values                              | Behavior                                             |
-| --------- | ----------------------------------- | ---------------------------------------------------- |
-| `type`    | `all`, `prescription`, `lab_report` | Filters by record type; defaults to `all`.           |
-| `sort`    | `desc`, `asc`                       | Sorts by `recordDate`; defaults to `desc`.           |
-| `search`  | Text                                | Optional search across supported record text fields. |
+| Parameter          | Values                              | Behavior                                                     |
+| ------------------ | ----------------------------------- | ------------------------------------------------------------ |
+| `patientProfileId` | Required 24-hex ObjectId            | Scopes records strictly to the verified active profile.      |
+| `type`             | `all`, `prescription`, `lab_report` | Filters by record type; defaults to `all`.                   |
+| `sort`             | `desc`, `asc`                       | Sorts by `recordDate`; defaults to `desc`.                   |
+| `search`           | Text                                | Optional search across supported record text fields.         |
 
-Records are currently filtered by the authenticated user's `userId`. `patientProfileId` is not currently supported.
+Records are strictly filtered by `{ accountOwnerId, patientProfileId }`.
 
 **Response:** `200 OK`
 
@@ -323,6 +337,8 @@ Records are currently filtered by the authenticated user's `userId`. `patientPro
   "data": [
     {
       "_id": "673d0a...",
+      "accountOwnerId": "673cf901...",
+      "patientProfileId": "673cfa01...",
       "userId": "673cf901...",
       "recordType": "prescription",
       "recordDate": "2026-11-20T00:00:00.000Z",
@@ -346,29 +362,29 @@ Records are currently filtered by the authenticated user's `userId`. `patientPro
 ### 4.3 Get an individual medical record
 
 - **Method:** `GET`
-- **Endpoint:** `/api/records/:id`
-- **Authentication:** Required.
+- **Endpoint:** `/api/records/:id?patientProfileId=<id>`
+- **Authentication:** Required (`protect` + `resolvePatientContext()`).
 - **Status:** Implemented.
 
-Returns a record belonging to the authenticated user. A record that does not exist or belongs to another user is not disclosed and returns `404`.
+Returns a record scoped to `{ _id, accountOwnerId, patientProfileId }`. A record that does not exist or belongs to another owner or another patient profile returns `404`.
 
 ### 4.4 Retrieve an uploaded document
 
 - **Method:** `GET`
-- **Endpoint:** `/api/records/:id/file`
-- **Authentication:** Required.
+- **Endpoint:** `/api/records/:id/file?patientProfileId=<id>`
+- **Authentication:** Required (`protect` + `resolvePatientContext()`).
 - **Status:** Implemented.
 
-Streams the stored PDF/JPG/PNG document after verifying that the record belongs to the authenticated user.
+Streams the stored PDF/JPG/PNG document after verifying `{ _id, accountOwnerId, patientProfileId }`. Cross-profile or cross-owner file access returns `404`.
 
 ### 4.5 Delete a medical record
 
 - **Method:** `DELETE`
-- **Endpoint:** `/api/records/:id`
-- **Authentication:** Required.
+- **Endpoint:** `/api/records/:id?patientProfileId=<id>`
+- **Authentication:** Required (`protect` + `resolvePatientContext()`).
 - **Status:** Implemented.
 
-The backend must verify that the record belongs to the authenticated user before deleting it.
+The backend verifies `{ _id, accountOwnerId, patientProfileId }` before deleting the record and any GridFS/disk file. Cross-profile or cross-owner deletion returns `404`.
 
 **Response:** `200 OK`
 
@@ -379,24 +395,18 @@ The backend must verify that the record belongs to the authenticated user before
 }
 ```
 
-### 4.6 Future family-profile integration
+### 4.6 Legacy migration & pending follow-up work
 
-The following changes are **proposed and not implemented**:
-
-- Add a validated `patientProfileId` to record creation.
-- Associate each record with both the authenticated account owner and the selected patient profile.
-- Add `patientProfileId` filtering to timeline and export endpoints.
-- Verify profile ownership and active status before creating, reading, updating, or deleting patient-scoped records.
-- Update dashboard and downstream modules to use the same patient-profile scope.
-
-Until this integration is completed, clients must treat the current records API as account-user scoped.
+- **Legacy migration:** `backend/scripts/migrateMedicalRecordsToSelfProfiles.js` (dry-run by default; `--apply` assigns legacy records lacking `patientProfileId` only to the owner's active `self` profile).
+- **Pending follow-ups:** Account-deletion cascade cleanup (`ACCOUNT_CASCADE_CLEANUP_HANDLERS` specification in `docs/account-deletion-cascade-cleanup.md`) and optional DDInter `medicineId` metadata alignment with Module 3.
 
 ---
 
 ## 5. Module 3: Drug-Drug Interaction Detection
 
-**Status:** Interaction service and reference routes implemented; Express application mount pending  
-**Branch:** `member3-drug-interaction`
+**Status:** Reference router mounted in local `main` (`05c4371`, not yet pushed to `origin/main` `ee99461`); `prescriptionAnalysis.js` helpers pending integration (`2f644d1` on `origin/member-3-drug-interactions`); patient-scoped saved-prescription endpoints proposed (not yet implemented)
+
+**Owner:** Member 3 (`member-3-drug-interactions`)
 
 The DDI module currently provides stateless reference-data operations. It does not persist patient interaction alerts, read saved prescriptions, perform allergy assessment, or expose an alerts-history endpoint.
 
@@ -420,9 +430,9 @@ Implemented as CommonJS exports in `backend/services/ddi/interactionChecking.js`
 
 ### 5.2 DDI reference HTTP API
 
-The router is implemented in `backend/routes/interactionRoutes.js` and the controller in `backend/controllers/interactionController.js`. **The router is not currently mounted in the Express application**, so these paths are not callable until the application mount is added and verified.
+The router (`backend/routes/interactionRoutes.js`) and controller (`backend/controllers/interactionController.js`) are mounted in `backend/server.js` at `/api/interactions` (along with `.handleError` before the 404 handler) in local `main` (`05c4371`, not yet pushed to `origin/main`).
 
-All four endpoints use the existing `protect` authentication middleware. Responses use the standard success/error envelope and include the fixed disclaimer as a top-level field.
+All four reference endpoints use the existing `protect` authentication middleware and remain stateless (they do not accept `patientProfileId` or read saved prescriptions). Responses use the standard success/error envelope and include the fixed disclaimer as a top-level field.
 
 | Method and path                          | Request                                                                                                | Response data                                                                |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
@@ -471,21 +481,16 @@ All four endpoints use the existing `protect` authentication middleware. Respons
 
 Missing or invalid credentials return `401`. Unexpected failures return `500` with `Internal server error`. The DDI router's response handling includes the fixed disclaimer.
 
-### 5.3 Application integration requirement
+### 5.3 Application integration status (local `main` `05c4371`)
 
-The route mount is pending. When Member 1 integrates the DDI router, the intended mount is:
-
-```javascript
-app.use("/api/interactions", require("./routes/interactionRoutes"));
-```
-
-The DDI module also provides a scoped error handler for parser errors affecting this route. If adopting the documented DDI error-envelope behavior, mount it after the JSON parser and before the global 404/error handling:
+`backend/server.js` in local `main` mounts the router and its scoped error adapter before the generic 404 handler:
 
 ```javascript
-app.use("/api/interactions", require("./routes/interactionRoutes").handleError);
+app.use('/api/interactions', require('./routes/interactionRoutes'));
+app.use('/api/interactions', require('./routes/interactionRoutes').handleError);
 ```
 
-These are integration instructions, not a statement that the current `server.js` already contains the mounts. Do not add the mounts without coordinating and testing the application integration.
+`frontend/src/App.jsx` in local `main` already registers `<Route path="interactions" element={<DrugInteractions />} />` inside the protected `Layout` routes (remote `origin/main` at `ee99461` does not yet contain `05c4371` or `085dcb2`). Currently that page provides the stateless reference lookup/check UI. Remaining future work before full clinical integration: integrating Member 3's pending `backend/services/ddi/prescriptionAnalysis.js` helpers (`2f644d1`), seeding and verifying the local/approved DDInter catalog against the readiness criteria, implementing the patient-scoped saved-prescription endpoints in Section 5.5, and wiring the existing `DrugInteractions` page to `PatientContext` and saved-prescription analysis.
 
 ### 5.4 Verification recorded by the DDI module
 
@@ -497,6 +502,16 @@ The DDI task documentation reports:
 - The recorded full backend test run passed 148 tests across 19 suites.
 
 These are results recorded by the DDI module documentation; rerun the test suite on the merged branch before treating them as current merge verification.
+
+### 5.5 Proposed patient-scoped saved-prescription endpoints (not yet implemented)
+
+Neither route below is implemented yet in local `main` (and Member 3's `backend/services/ddi/prescriptionAnalysis.js` helpers from `2f644d1` are pending integration). Both MUST execute `apiLimiter`, `protect`, and `resolvePatientContext()` (validating `?patientProfileId=<ObjectId>` via `req.accountOwnerId` and `req.patientProfile._id`, never `self`-only fallback).
+
+- **Scope & eligibility:** Queries `{ accountOwnerId, patientProfileId, recordType: 'prescription' }` only (`lab_report` excluded), evaluates each prescription record independently (never mixing medicines across different prescriptions or patient profiles), preserves `recordDate`, does not invent active/discontinued status, and labels output `"Interactions found in saved prescriptions"`.
+- **Dataset health, deterministic pagination & batching:** Uses explicit dataset readiness validation (`medicine_catalog_missing`, `interaction_catalog_missing`, `dataset_incomplete_or_mismatched` vs valid catalog), deterministic `recordDate DESC, _id DESC` keyset cursor pagination (`{ recordDate, id }`, avoiding skipped/duplicate same-date records), and configurable bounded batches with chunked `$or` pair queries (no unbounded `$or`).
+- **`GET /api/interactions/prescriptions?patientProfileId=<id>`**: Full-history keyset-paginated endpoint (optional `limit <= DDI_PRESCRIPTION_BATCH_LIMIT`, `cursor`) returning `{ success: true, message, data: { patientProfileId, analysisStatus, datasetReason, label, prescriptions, pagination: { limit, returned, hasMore, nextCursor }, batch: { batchLimit } }, disclaimer }`, preserving `partial` and `review_required` states.
+- **`GET /api/interactions/summary?patientProfileId=<id>`**: Bounded recent-window summary returning `{ success: true, message, data: { patientProfileId, analysisStatus, datasetReason, label, computedAt, prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity, boundedToLatest, truncated, hasMorePrescriptions, prescriptions }, disclaimer }`.
+- Full schemas, dashboard integration, error semantics, and chunked batching rules: [docs/ddi/11-integration-contract.md](ddi/11-integration-contract.md).
 
 ---
 
@@ -611,10 +626,10 @@ The future endpoint must validate the active patient profile and return only ass
 
 ## 8. Integration Notes and Source-of-Truth Rules
 
-1. The authenticated account owner always comes from the verified JWT, never from a client-supplied `accountOwnerId`.
-2. The family-profile module is implemented, but the current medical-record module remains `userId`-scoped.
-3. The DDI service and reference router are implemented, but the router is not mounted in the current Express application.
-4. The DDI reference endpoints are stateless. They do not accept `patientProfileId`, save alerts, or retrieve medicines from medical records.
+1. The authenticated account owner always comes from the verified JWT (`req.accountOwnerId`), never from a client-supplied `accountOwnerId` or `userId`.
+2. Both the family-profile module and the medical-record module in local `main` (`085dcb2` / `05c4371`, not yet pushed to `origin/main` `ee99461`) enforce active `PatientProfile` scoping via `resolvePatientContext()` (`accountOwnerId` + `patientProfileId`).
+3. In local `main` (`05c4371`, not yet pushed to `origin/main`), the DDI reference router (`/api/interactions`) is mounted in `backend/server.js` and `<DrugInteractions />` is routed in `frontend/src/App.jsx`; Member 3's `prescriptionAnalysis.js` helpers (`2f644d1`), patient-scoped `/api/interactions/prescriptions`, `/api/interactions/summary`, and dashboard `interactionSummary` extensions remain pending/proposed work.
+4. The four existing DDI reference endpoints are stateless and do not accept `patientProfileId`, save alerts, or retrieve medicines from medical records.
 5. The ML Node.js gateway, persisted assessments, patient-specific roadmap, and PDF exports remain proposed work.
 6. A documented future contract must not be described as an implemented endpoint until its route, controller, validation, persistence behavior (where applicable), and tests are present.
 7. Re-run tests and integration checks on the merge result. Test results recorded in an individual module's handoff document are not a substitute for verification of the merged branch.

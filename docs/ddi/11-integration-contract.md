@@ -1,109 +1,193 @@
 # Saved prescriptions and dashboard integration contract
 
-Status, 15 December 2026: **contract only; not implemented**. Inspected `backend/models`, routes/controllers, frontend pages/services and the local Member-1 checkout. Neither contains a MedicalRecord/Prescription model, record route/controller, medicine extraction service or medical timeline page. `docs/database-schema.md` contains a **proposed**, not executable, `medicalrecords` design. App.jsx has a timeline placeholder. There is consequently no saved-medicines button, stub, invented record or new collection.
+Status, 16 December 2026: **Contract reconciled on local `main` (`05c4371`; remote `origin/main` remains at `ee99461`). Member 1 (including the protected `/interactions` frontend route and mounted `/api/interactions` reference router) and Member 2's patient-scoped Medical Records (`085dcb2`) are present in local `main`. Member 3's prescription-analysis helpers (`backend/services/ddi/prescriptionAnalysis.js`, commit `2f644d1` on `origin/member-3-drug-interactions`) are pending integration. Proposed (not yet implemented) future work covers patient-scoped saved-prescription DDI HTTP endpoints, wiring the existing `DrugInteractions` page to `PatientContext` and saved-prescription analysis, and `dashboardController` `interactionSummary` integration.**
 
-Member 1 already implements `backend/routes/dashboardRoutes.js` GET `/summary`, with `apiLimiter`, `protect`, `resolvePatientContext()` and `getDashboardSummary`. The dashboard controller returns `{ success: true, data: summaryData }`; failures are `{ success: false, message }`. Its prescription/medication/interaction statistics are currently zeros and recentRecords is empty. The frontend Dashboard and patient context exist. No dashboard code was changed.
+Implemented baseline in local `main` (`05c4371`):
+- Member 1 implements `GET /api/dashboard/summary?patientProfileId=<id>` (`apiLimiter`, `protect`, `resolvePatientContext()`, `getDashboardSummary`, with `stats.drugInteractionsDetected: 0` still a placeholder), mounts `/api/interactions` + `.handleError` in `backend/server.js`, and already registers the protected `<Route path="interactions" element={<DrugInteractions />} />` frontend route inside `Layout` in `frontend/src/App.jsx`.
+- Member 2 (`085dcb2`) implements `backend/models/MedicalRecord.js` (collection `medicalrecords`), `backend/controllers/recordController.js`, and `backend/routes/recordRoutes.js` with `protect` + `resolvePatientContext()`, storing `accountOwnerId`, `patientProfileId`, `recordType`, `recordDate`, and `medicines`.
+- Member 3 (`ee99461`, PR #5) provides the DDInter reference models/importers/verifier, standardization/pair-checking services, four stateless `/api/interactions` reference endpoints, and the existing stateless `DrugInteractions` UI page (already accessible at the protected `/interactions` route in local `main`).
 
-## What Member 2 must supply
+Pending integration / proposed work:
+- Member 3's pure per-prescription analysis helpers (`analyzePrescription`, `analyzePrescriptions`, `summarizeAnalyses` in `backend/services/ddi/prescriptionAnalysis.js`, commit `2f644d1` on `origin/member-3-drug-interactions`) are **pending integration** and are not in local `main`.
+- Patient-scoped saved-prescription endpoints (`GET /api/interactions/prescriptions`, `GET /api/interactions/summary`), `dashboardController` `interactionSummary` wiring, and future updates to make the existing `DrugInteractions` page consume `PatientContext` and patient-scoped saved-prescription analysis remain proposed and not implemented.
 
-Use the proposed medicalrecords ownership convention or agree an explicit adapter before integration. The following are **requested fields**, not claims about stored data:
+## Authoritative Member 2 record schema (implemented in local `main`)
 
-| Field | Required contract |
+| Field | Authoritative `MedicalRecord` field |
 | --- | --- |
-| `_id` | Stable record identifier for provenance |
-| `accountOwnerId` | Immutable User reference, set from authenticated user context |
-| `patientProfileId` | Immutable PatientProfile reference verified as active and owned by accountOwnerId |
-| `recordType` | `prescription` for eligible records; lab reports excluded |
-| `recordDate` | Valid prescription date, available for provenance; not proof the medicines are still being taken |
-| `medicines` | Array of objects; each `name` is a nonempty generic-name string, at most 100 UTF-16 code units after trimming |
-| `medicines[].name` | Exact extraction field; dosage/frequency/duration may remain separate optional fields and are not used for clinical inference |
+| `_id` | Stable `ObjectId` record identifier for provenance and tie-breaking pagination |
+| `accountOwnerId` | Immutable `User` reference, derived exclusively from `req.accountOwnerId` / `req.user._id` |
+| `patientProfileId` | Immutable active `PatientProfile` reference, derived exclusively from `resolvePatientContext()` (`req.patientProfile._id`) |
+| `recordType` | `'prescription'` for eligible records; `'lab_report'` excluded |
+| `recordDate` | Valid prescription `Date` preserved for provenance; not proof the medicines are currently taken |
+| `medicines` | Array of objects (`<= 50` per record); `{ name, dosage, frequency, duration }` where `name` is trimmed, required, max `100` chars |
+| `medicines[].medicineId` | *(Optional future enhancement)* Validated DDInter ID (`^DDInter[0-9]+$`); currently stripped by `parseMedicinesField` until approved |
 
-The adapter will derive an array of name strings from `medicines[].name`; Member 2 need not add a redundant names array. Confirm handling of OCR-unreviewed text, discontinued/historical prescriptions, deleted/archived records, date ordering and pagination. The proposed model has no verified active-regimen field. **All historical prescriptions must not silently be described as current medicines.** Source names are retained for review; brands/unrecognized text remain unresolved. No file URL, document bytes, OCR body, notes, clinician details or unrelated patient fields are needed in the DDI projection.
+- Compound index already exists on `medicalrecords`: `{ accountOwnerId: 1, patientProfileId: 1, recordType: 1, recordDate: -1 }` (recommended index extension when implementing keyset pagination: `{ accountOwnerId: 1, patientProfileId: 1, recordType: 1, recordDate: -1, _id: -1 }`).
+- File URLs, GridFS/disk storage fields, OCR text, notes, and clinician details must not be passed into DDI analysis or logged.
 
-Before implementation, Member 2 must provide its real model/export path, exact types/field names, eligible-record rule and a local test fixture workflow. Provide indexes beginning with `{ accountOwnerId, patientProfileId, recordType }`, with date ordering as needed. Do not send real patient documents to this repository.
+## Authentication and multi-profile isolation boundary
 
-## Authentication and isolation boundary
+Every saved-prescription DDI request MUST follow the existing multi-profile architecture:
 
-For the current requested **logged-in patient's own** scope, derive accountOwnerId exclusively from `req.user._id` populated by `protect`. Resolve the active `relationship: 'self'` PatientProfile server-side using this accountOwnerId; never assume User ID equals PatientProfile ID. Do not accept userId, accountOwnerId or patientProfileId from the request body as authority. Every record query must contain both verified accountOwnerId and self patientProfileId, plus prescription/eligibility filters. An absent/inactive self profile gives a generic unavailable/not-found result, not fallback to another profile.
+1. Run middleware in order: `apiLimiter`, `protect`, `resolvePatientContext()`.
+2. Derive ownership exclusively from `req.accountOwnerId` (`req.user._id`) and `req.patientProfile._id` (verified active `PatientProfile` owned by `req.accountOwnerId`).
+3. Never accept `userId` or `accountOwnerId` from request query/body/params as authority, and never silently fall back to the owner's `self` profile when a family member profile is selected, missing, foreign, or archived.
+4. Transport rule: `GET /api/interactions/prescriptions?patientProfileId=<id>` and `GET /api/interactions/summary?patientProfileId=<id>` take `patientProfileId` as a required query parameter (`400` if missing/malformed, `404` if missing/unowned/archived).
+5. Every `MedicalRecord` query must scope strictly to `{ accountOwnerId: req.accountOwnerId, patientProfileId: req.patientProfile._id, recordType: 'prescription' }`.
 
-Member 1's dashboard can select family profiles. This initial self-only DDI contract must not silently use self medicines on a family dashboard, or mix family regimens. For a non-self selected profile, return an explicit unavailable state until the team approves extending the scope. Any later family extension must accept only middleware-verified `req.patientProfile`, enforce ownership again, and gain cross-owner/cross-profile tests. It cannot trust a bare client-supplied ID.
+## Prescription eligibility and historical-data semantics
 
-## Future function signatures and response
+Initial approved policy:
 
-These are design signatures, not callable exports or new HTTP endpoints:
+1. Analyze saved records with `recordType: 'prescription'` belonging to the verified active `patientProfileId` (`lab_report` excluded).
+2. Analyze each prescription record **independently** (`{ id: _id, date: recordDate, medicines: [{ name, medicineId? }] }`).
+3. **Never combine or pool medicines across different prescription records.** Interactions between medicines on two separate prescriptions are not computed by this workflow.
+4. Preserve `recordDate` on every analyzed prescription result.
+5. Present results strictly as **findings in saved prescription records** (`"Interactions found in saved prescriptions"`), **never** as `"Current drug interactions"` or proof of active medication use.
+6. Do not invent active/discontinued status (`MedicalRecord` has no `isCurrent` or `discontinuedAt` field; any current-medication tracking is a separate future feature).
+7. If the selected patient has zero saved prescriptions, return an explicit `empty` state (distinct from `unavailable` and from a checked zero-interaction result).
+8. If the DDInter reference dataset is absent or fails snapshot validation (`DATASET_UNAVAILABLE` / `DATASET_MISMATCH`), return an explicit `unavailable` state rather than failing `GET /api/dashboard/summary` with HTTP `500` or fabricating `0` interactions.
+9. Preserve `partial` results (with `notChecked` entries) and `review_required` results (`> 20` distinct matched medicines in a single prescription) without silently truncating.
 
-```typescript
-prepareSavedMedicines(context: { authenticatedUser: ProtectedUser }): Promise<SavedResolution>
-checkSavedMedicines(context: { authenticatedUser: ProtectedUser }): Promise<SavedCheck>
-getLatestInteractionSummary(context: {
-  authenticatedUser: ProtectedUser;
-  verifiedDashboardPatient: VerifiedPatientProfile;
-}): Promise<DashboardInteractionSummary>
-```
+## Explicit dataset health validation
 
-ProtectedUser/VerifiedPatientProfile mean trusted server objects obtained after Member 1's middleware, not JSON types accepted from clients. The service must verify their identity/ownership before querying.
+Dataset readiness MUST NEVER be inferred from whether an individual medicine pair exists.
 
-`prepareSavedMedicines` will read eligible self prescriptions, resolve names using the existing resolveMany and retain one provenance entry per occurrence, including duplicates. The button will fill only exact-matched unique chips, show suggestions separately for explicit confirmation, and require the user to review selections and press Check. Fetching saved names does not automatically run a UI check.
+- **Existing baseline in codebase**: `backend/services/ddi/interactionChecking.js` pins `DATASET_VERSION` (`be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a`) and performs a `DrugInteraction.findOne()` sentinel check; `backend/scripts/ddi/verify.js` defines expected readiness criteria (`1,939` `Medicine` documents, `160,235` `DrugInteraction` documents, `source: 'DDInter'`, `sourceVersion: DATASET_VERSION`). **No `import_metadata` collection exists in MongoDB today**, and expected counts do not imply the dataset has been imported or verified in any environment.
+- **Required runtime readiness check (`checkDatasetHealth()`, to be implemented)**: Before evaluating saved prescriptions, validate the reference collections (optionally short-TTL / process-cached on valid checks and bypassed/re-checked on failure) to distinguish all four states explicitly:
+  1. **Missing `Medicine` catalog**: `Medicine.countDocuments() === 0` → `analysisStatus: 'unavailable'` (`datasetReason: 'medicine_catalog_missing'`).
+  2. **Missing `DrugInteraction` catalog**: `DrugInteraction.countDocuments() === 0` → `analysisStatus: 'unavailable'` (`datasetReason: 'interaction_catalog_missing'`).
+  3. **Incomplete or mismatched imported dataset**: `medicineCount !== 1939`, OR `interactionCount !== 160235`, OR `DrugInteraction.countDocuments({ source: 'DDInter', sourceVersion: DATASET_VERSION }) !== 160235` (or `standardization.instance()` loads `!== 1939` documents) → `analysisStatus: 'unavailable'` (`datasetReason: 'dataset_incomplete_or_mismatched'`).
+  4. **Valid catalog (expected `1,939` medicines and `160,235` matching DDInter interactions verified present) with no matching interaction**: Dataset is healthy (`datasetReason: null`). When prescriptions exist, return `analysisStatus: 'available'` with `interactions: []` / `no_record` pair wording; when zero prescriptions exist, return `analysisStatus: 'empty'`.
+- **Dashboard fault-isolation rule**: `GET /api/dashboard/summary` MUST continue returning HTTP `200` when dataset health reports `'unavailable'` (exposing `interactionSummary.analysisStatus: 'unavailable'`, `datasetReason`, `computedAt: null`, and `null` totals, never `0` interactions).
 
-`checkSavedMedicines` will use the same exact-only resolution and existing checkInteractionsByIds for at most 20 unique matched medicines. No fuzzy suggestion is ever checked. A future API adapter will preserve the current name-check envelope in 09-api.md, adding provenance and integration state:
+## Proposed saved-prescription HTTP endpoints
 
-```typescript
-type Origin = {
-  resolutionIndex: number; // index into resolution.items
-  recordId: string;
-  medicineIndex: number;   // original index in record.medicines
-  recordDate: string;      // ISO date from the real record
-  input: string;          // real source medicine name
-  matchedMedicineId: string | null;
-};
-type SavedResolution = {
-  resolution: Resolution | null;
-  provenance: Origin[];
-  availability: SavedCheck['data']['availability'];
-  reason: SavedCheck['data']['reason'];
-  message: string;
-  disclaimer: string;
-};
-type SavedCheck = {
-  success: true;
-  message: string;
-  data: {
-    checked: boolean;
-    complete: boolean;
-    requiresConfirmation: boolean;
-    resolution: Resolution | null; // existing 08/09 contract
-    unresolved: ResolutionItem[];
-    check: InteractionCheck | null; // existing 08/09 contract, unchanged
-    provenance: Origin[];
-    availability: 'available' | 'unavailable' | 'review_required';
-    reason: null | 'records_module_unavailable' | 'self_profile_unavailable'
-      | 'patient_scope_unsupported' | 'too_many_medicines' | 'eligibility_unconfirmed';
+Neither route is mounted or implemented yet in local `main`:
+
+### Deterministic keyset pagination (`recordDate DESC, _id DESC`)
+
+`GET /api/interactions/prescriptions` uses keyset cursor pagination sorted strictly by `.sort({ recordDate: -1, _id: -1 })` so multiple prescriptions sharing the same `recordDate` are never duplicated or skipped across pages:
+
+- **Cursor shape**: Opaque Base64URL-encoded JSON `{ "recordDate": "<ISO-8601>", "id": "<24-hex ObjectId>" }` (validated strictly; malformed cursor returns `400 Bad Request`).
+- **First-page query**: `{ accountOwnerId, patientProfileId, recordType: 'prescription' }` with `.limit(limit + 1)`.
+- **Next-page query** (from cursor `(cursorDate, cursorId)`):
+  ```javascript
+  {
+    accountOwnerId,
+    patientProfileId,
+    recordType: 'prescription',
+    $or: [
+      { recordDate: { $lt: cursorDate } },
+      { recordDate: cursorDate, _id: { $lt: cursorId } }
+    ]
+  }
+  ```
+- Fetching `limit + 1` rows determines `hasMore`: return at most `limit` items, set `nextCursor` from the last returned item's `(recordDate, _id)` when `hasMore === true` (else `null`).
+
+### `GET /api/interactions/prescriptions?patientProfileId=<id>`
+
+- **Middleware:** `apiLimiter`, `protect`, `resolvePatientContext()`
+- **Query params:** `patientProfileId` (required 24-hex ObjectId), optional `limit` (`1..DDI_PRESCRIPTION_BATCH_LIMIT`, default `20`, max `50`), optional `cursor` (opaque keyset cursor encoding `{ recordDate, id }`).
+- **Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "message": "Saved prescription interaction check completed",
+    "data": {
+      "patientProfileId": "<ObjectId>",
+      "analysisStatus": "available | empty | unavailable",
+      "datasetReason": null,
+      "label": "Interactions found in saved prescriptions",
+      "prescriptions": [],
+      "pagination": {
+        "limit": 20,
+        "returned": 0,
+        "hasMore": false,
+        "nextCursor": null
+      },
+      "batch": {
+        "batchLimit": 20
+      }
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  }
+  ```
+- Each item in `prescriptions` is planned to preserve the independent per-prescription `Analysis` shape (`id`, `date`, `medicinesInvolved`, `notChecked`, `interactions`, `status`: `'complete' | 'partial' | 'not_enough_medicines' | 'review_required'`, `message`, `notice`, `advice`, `disclaimer`, `explanation`, `recommendation`), matching the contract of Member 3's pending `prescriptionAnalysis.js` helpers.
+- If `analysisStatus === 'empty'`, `prescriptions` is `[]`. If `analysisStatus === 'unavailable'`, return `prescriptions: []`, `datasetReason`, and `unavailable` status without synthetic safety claims. Failed `MedicalRecord` DB reads return `500` with the generic error envelope.
+
+### `GET /api/interactions/summary?patientProfileId=<id>`
+
+- **Middleware:** `apiLimiter`, `protect`, `resolvePatientContext()`
+- **Query params:** `patientProfileId` (required 24-hex ObjectId)
+- **Window behavior:** Evaluates a bounded recent-prescription window (`DDI_SUMMARY_WINDOW_LIMIT`, default `20`, sorted `recordDate DESC, _id DESC` using `.limit(windowLimit + 1)`) rather than an unbounded historical scan, reporting `boundedToLatest`, `truncated`, and `hasMorePrescriptions`.
+- **Response (`200 OK`):**
+  ```json
+  {
+    "success": true,
+    "message": "Saved prescription interaction summary completed",
+    "data": {
+      "patientProfileId": "<ObjectId>",
+      "analysisStatus": "available | empty | unavailable",
+      "datasetReason": null,
+      "label": "Interactions found in saved prescriptions",
+      "computedAt": "2026-12-16T00:00:00.000Z",
+      "prescriptionsAnalyzed": 0,
+      "prescriptionsWithInteractions": 0,
+      "prescriptionsNotChecked": 0,
+      "severityTotals": { "major": 0, "moderate": 0, "minor": 0, "unknown": 0 },
+      "highestSeverity": null,
+      "boundedToLatest": 20,
+      "truncated": false,
+      "hasMorePrescriptions": false,
+      "prescriptions": []
+    },
+    "disclaimer": "Database coverage is limited. This is not medical advice. Consult a doctor or pharmacist. Never stop a medicine without professional advice."
+  }
+  ```
+
+## Dashboard contract for Member 1 (`GET /api/dashboard/summary?patientProfileId=<id>`)
+
+- Replace reliance on placeholder `stats.drugInteractionsDetected: 0` with an explicit `interactionSummary` object recomputed on demand from **only a bounded recent-prescription window** for `req.patientProfile._id` (no unbounded historical scan on every dashboard request, and no new saved-interactions database collection):
+  ```typescript
+  type DashboardInteractionSummary = {
+    analysisStatus: 'available' | 'unavailable' | 'empty';
+    datasetReason: null | 'medicine_catalog_missing' | 'interaction_catalog_missing' | 'dataset_incomplete_or_mismatched';
+    label: 'Interactions found in saved prescriptions';
+    computedAt: string | null; // ISO timestamp on successful available/empty check; null when unavailable
+    prescriptionsAnalyzed: number | null;
+    prescriptionsWithInteractions: number | null;
+    prescriptionsNotChecked: number | null;
+    severityTotals: { major: number; moderate: number; minor: number; unknown: number } | null;
+    highestSeverity: 'major' | 'moderate' | 'minor' | 'unknown' | null;
+    boundedToLatest: number; // configured recent-prescription window (e.g., 20)
+    truncated: boolean;
+    hasMorePrescriptions: boolean;
+    message: string;
   };
-  disclaimer: string; // existing fixed disclaimer
-};
-```
+  ```
+- **State rules**:
+  - `available`: `checkDatasetHealth()` succeeds and `>= 1` prescription is read in the recent window; numeric counts populated; `truncated` / `hasMorePrescriptions` is `true` if saved prescriptions exceed `boundedToLatest`. UI displays `label` (`"Interactions found in saved prescriptions"`), never `"Current drug interactions"`.
+  - `empty`: `checkDatasetHealth()` succeeds and `MedicalRecord` query returns `0` prescriptions; `prescriptionsAnalyzed: 0`, `highestSeverity: null`, clear message (`"No saved prescriptions found for this patient profile."`), never presented as clinical clearance.
+  - `unavailable`: `checkDatasetHealth()` fails (missing `Medicine`, missing `DrugInteraction`, or incomplete/mismatched dataset); `computedAt: null`, counts/totals `null` (never fabricated `0`), `datasetReason` populated, while `GET /api/dashboard/summary` still succeeds with HTTP `200` (demographics, prescription/lab counts, and `recentRecords` remain returned). Full historical inspection routes users to the paginated `GET /api/interactions/prescriptions` endpoint.
 
-The types above document proposed metadata, not fabricated example patient data. Duplicate matches share one checked medicine ID but retain all their record origins. Unresolved entries keep matchedMedicineId null. Dataset source/version/citation stay inside check.metadata. Resolving zero or one distinct match gives `checked:false`, `complete:false`, `check:null` and “At least 2 distinct medicines are required to check interactions.” If any inputs are unresolved, preserve the existing more-specific confirmation message and `requiresConfirmation:true`.
+## Bounded batch processing & performance strategy
 
-More than 20 unique matches must give `review_required`, `checked:false`, `check:null` and an explicit review/subset-selection message. Never silently truncate to 20 or claim a complete check of all records. Retrieval needs a bounded, paginated record policy agreed with Member 2; an incomplete read must be explicit and must not yield a complete result. Invalid record fields must be reported as unavailable/invalid source data without echoing sensitive data into logs. Empty valid prescriptions and a failed database read are different states.
+1. **Minimal projection + indexed keyset sort**: Query `MedicalRecord.find(filter).sort({ recordDate: -1, _id: -1 }).limit(batchSize + 1).select('_id recordDate medicines.name medicines.medicineId').lean()`.
+2. **Configurable batch & window bounds**:
+   - `DDI_PRESCRIPTION_BATCH_LIMIT` (default `20`, max `50`) bounds each page of `GET /api/interactions/prescriptions` and each analysis batch.
+   - `DASHBOARD_DDI_WINDOW_LIMIT` (default `20`) bounds `GET /api/dashboard/summary` to only recent prescriptions; full history is served exclusively via paginated `/api/interactions/prescriptions`.
+3. **Chunked batch reads without one unbounded `$or` query**:
+   - Resolve medicine names once via the in-memory `Medicine` standardizer cache (`standardization.instance()`) and validate supplied `medicineId`s in one `Medicine.find({ _id: { $in: allSuppliedIds } })` read.
+   - Keep each prescription's medicine set (`<= 20` matched medicines; `review_required` if exceeded) completely independent—never pooling medicines across records.
+   - Collect unique canonical pairs across the bounded prescription batch and split `DrugInteraction.find({ $or: pairChunk })` into bounded query chunks (`MAX_PAIR_CLAUSES_PER_QUERY`, e.g., `250` canonical pairs per query, using `{ medicineA: 1, medicineB: 1 }` and `{ locale: 'simple' }` collation) instead of building one unbounded `$or` query.
+   - Map matched `DrugInteraction` records back into each prescription's original `{ id, date, ... }` analysis result in input order.
 
-## Dashboard contract for Member 1
+## Required future tests (not yet implemented/run)
 
-Today the dashboard may call the existing `checkInteractionsByIds` or `checkInteractionsByNames` only when it already has an explicitly supplied confirmed list; neither reads saved records. There is no saved “latest result” collection or API to query. Do not call an unimplemented alerts endpoint or interpret the dashboard's placeholder zero as a completed check.
-
-Once Member 2 is available, `getLatestInteractionSummary` will call `checkSavedMedicines` for the authorized self profile and recompute on demand. “Latest” means computed from the eligible saved records at this request, **not** a persisted past result. Proposed return:
-
-```typescript
-type DashboardInteractionSummary = {
-  available: boolean;
-  computedAt: string | null; // request-time ISO timestamp only after a successful read
-  result: SavedCheck | null;
-  message: string;
-};
-```
-
-While the record module is absent: `{ available:false, computedAt:null, result:null, message:'Saved-prescription interaction checks are not available yet.' }`. This is a documented integration state, not code added to the dashboard. Fewer than two medicines after a successful read: available true, result.data.checked false, check null, with the minimum-medicine message. Show “Not checked”, never zero alerts as evidence of safety. For partial matches, display the matched-subset summary and list exclusions; for an error display unavailable, not an empty successful check. No result is stored.
-
-## Required future tests (not yet run)
-
-Test two account owners, self and family profiles, archived/missing profiles, attempts to supply another owner's ID, and records with identical names across owners. Assert every query scopes both ownership fields and every returned origin belongs to that scope. Cover reviewed/unreviewed and historical records according to the agreed policy, duplicate provenance, invalid fields, no records, fewer than two matches, unresolved names, 20/21 medicines and database failure. Compare collection counts and monitored write commands before/after. Use local TEST_MONGODB_URI only. These cannot be claimed passed until the real model and integration exist.
+- Multi-owner and multi-profile isolation (John `self` vs Priya `parent` vs foreign/archived profiles) on `GET /api/interactions/prescriptions`, `GET /api/interactions/summary`, and `GET /api/dashboard/summary`.
+- Independent prescription isolation: pair split across two prescriptions stays `not_enough_medicines` (`0` interactions).
+- Duplicate IDs within one prescription, `review_required` at `> 20` distinct matches, `partial` checks with unresolved names, `empty` prescriptions, and `unavailable` DDI dataset graceful degradation on `dashboard/summary`.
+- Bounded read flag (`hasMorePrescriptions`) when prescriptions exceed dashboard bound.
+- Frontend `DrugInteractions.jsx` profile-switch state reset, request cancellation, disclaimer display, and `Dashboard.jsx` non-zero/unavailable rendering.
