@@ -1,70 +1,51 @@
-# Module 3 – Drug Interaction Detection: To-Do & Handoff
+# Module 3 — saved prescription handoff
 
----
+## Implemented
 
-## 1. Status — Task 10B
+- [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
+- [x] Read saved prescriptions through GET /api/interactions/prescriptions and GET /api/interactions/summary with patientProfileId. Full history uses pages of up to 20. Summary covers the latest 20 and states the total.
+- [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Backend 171/171, frontend 102/102, production build passed.
+- [ ] Member 1 to replace the dashboard placeholder and test it. No new result collection or migration.
 
-Contract mode on member-3-drug-interactions. The endpoints, page and InteractionSummaryCard are built. The team app still needs Member 1's mounts and Member 2's current-record contract. Interactions across different prescriptions are not detected.
+Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
 
-DDInter reference snapshot verified at import: 1,939 medicines and 160,235 pairs (26,914 major, 96,675 moderate, 6,833 minor and 29,813 unknown). No reimport was performed in Task 10B.
+The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
 
-## 2. Local verification
+## Dashboard change for Member 1
 
-Follow [the preview instructions](docs/ddi/10-frontend.md). Use DDI_DEMO=1 in the local harness only. Never enable demo records in the team application. The default source produces a real 503. Run backend npm test against TEST_MONGODB_URI on loopback only. Use frontend npm test -- --watchAll=false --runInBand, npm run build and npm run build:ddi.
+The team controller still sets `stats.drugInteractionsDetected` to 0 and Dashboard.jsx displays that placeholder under “Active Interactions”. It cannot indicate a completed check. Remove that tile in the dashboard and render this component once within AuthProvider and PatientProvider:
 
-## 3. Built API
+```jsx
+import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
 
-Under /api/interactions, GET /prescriptions returns independent analyses, GET /summary includes the same list and aggregates, and GET /meta supplies attribution. All require protect. No user selectors, manual checker or catalog browsing on the patient router. The request cap is 20 current prescriptions. See [API contracts](docs/api-contracts.md).
-
-## 4. Member 3
-
-The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
-
-```ts
-getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
-  id: string;
-  date: string;
-  medicines: Array<{ name: string; medicineId?: string }>;
-}>>
+// Inside Dashboard's existing layout
+<InteractionSummaryCard />
 ```
 
-The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
+The card already calls `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>` through the existing authenticated client. Do not call the endpoint twice. Profile changes reset the card and cancel the prior request. Keep empty, unavailable and loading states distinct. The card labels the recent window and total. Link to `/interactions` for full history if needed. Verify a profile switch and an unavailable dataset after dashboard integration. No change to Member 1's dashboard or its controller was made in Task 11.
 
-- [x] 159 backend tests, 90 frontend tests, both builds passed.
-- [x] Chromium and Firefox passed at 360, 768 and 1280 px including keyboard, split-pair isolation, major, unknown, no-record, unavailable, expired login and storage checks.
-- [ ] Once the source is connected, verify ownership and eligibility against Member 2's real schema. Repeat the browser tests after the application mounts.
-
-## 5. Member 1
-
-- [ ] Mount the router and scoped error adapter, replace the protected interactions placeholder and retain the existing sidebar entry once. See [handoff](docs/ddi/12-handoff.md).
-- [ ] Render InteractionSummaryCard in Dashboard.jsx. Respect self-profile context. Use the unavailable state until records are connected.
-- [ ] Confirm the shared import target and exclude local preview tooling from deployment.
-
-## 6. Member 2
-
-- [ ] Integrate MedicalRecord after agreeing self/family ownership and a reliable current-status rule. Optional free-text duration alone is insufficient.
-- [ ] Confirm the fields and fixture workflow in [the source contract](docs/ddi/11-integration-contract.md). Keep generic names on each prescription and supply only confirmed DDInter IDs when available. No result persistence.
-
-## 7. One-time shared database import (one person, once)
+## One-time shared database import (one person, once)
 
 1. Confirm the exact database name with the team.
 2. Run the import with `--dry-run` first and check the counts.
 3. Run the real import once. It is safe to re-run (idempotent), but only one person should do it.
-4. Run `npm run ddi:verify`. Expected: 1,939 medicines, 160,235 pairs, severity counts as in section 1.
+4. Run `npm run ddi:verify`. Expected: 1,939 medicines, 160,235 pairs, major 26,914, moderate 96,675, minor 6,833 and unknown 29,813.
 5. Tell the team when done.
 
 ---
 
-## 8. Remaining decisions
+## Local setup and coordination
 
-Resolve the ownership and current-status rules above and review dependency audit findings with the team.
+See [the handoff](docs/ddi/12-handoff.md) for environment settings and test commands. Use the integrated React app and the Express server with a dedicated local database. Use the Family Management selector before checking prescriptions. Never use shared credentials for tests.
 
-## 9. SRS status (Module 3 only)
+Member 2's MedicalRecord contract is now connected. Preserve accountOwnerId, patientProfileId, prescription record type, date and medicines[].name. Coordinate any eligibility changes with Member 3. Re-run the full test suites, verify the dashboard after Member 1's change and review dependency audit findings before deployment.
+
+## SRS status (Module 3 only)
 
 | Requirement | Status |
 |---|---|
-| FR-07 Drug interaction detection | Partly end to end. Demo detection and warnings pass. Real prescription reads and application mounts pending. DDInter has no descriptions. |
-| NFR-02 Security | Partly. Token and injected-owner tests pass. Real record filtering still unverified. |
+| FR-07 Drug interaction detection | Met for saved prescriptions. Real profile records, warnings, unavailability and severity checks passed. DDInter supplies no descriptions. |
+| NFR-02 Security | Met for Module 3 tested scope. JWT, owner/profile isolation, archived profile rejection and read-only checks passed against the real schema. |
 | NFR-04 Usability | Met |
 | NFR-07 Compatibility | Met for tested scope. Chromium 149 and Firefox 151 at 360, 768 and 1280 px. |
 | Acceptance criterion 5 | Met |
@@ -74,7 +55,7 @@ Password hashing and document storage are not part of Module 3.
 
 ---
 
-## 10. Known limitations (state these in reports)
+## Known limitations (state these in reports)
 
 - Generic medicine names only. The dataset has no brand names or synonyms.
 - Severity only. The DDInter files contain no interaction descriptions.
@@ -83,30 +64,8 @@ Password hashing and document storage are not part of Module 3.
 - DDInter is the only source, so coverage is limited. "No interaction found" means not found in this database, not that the combination is safe.
 - This is not medical advice. Users should consult a doctor or pharmacist and never stop a medicine without professional advice.
 
-## 11. Required citation
+## Required citation
 
 Use the exact DDInter citation text in `docs/ddi/02-license-notes.md` (also returned by `GET /meta`) in the README and the final report.
 
 ---
-
-## 12. Ready-to-paste agent prompt for Member 1
-
-```
-Read docs/ddi/12-handoff.md and 09-api.md on member-3-drug-interactions.
-Explain the files you will change first. Preserve existing auth, profile checks and routes.
-Mount the DDI router and scoped error adapter. Replace the interactions placeholder inside the existing protected layout and retain the existing sidebar link. Render InteractionSummaryCard on the dashboard only with self-profile context.
-Check that both prescription GETs return 401 without a token and 503 while disconnected. Confirm the page shows unavailable, never zero alerts for a failed read. Do not enable the manual checker or ship demo fixtures.
-Run both suites and the production build. Report actual results. Do not import shared data or expose credentials.
-```
-
-## 13. Ready-to-paste agent prompt for Member 2
-
-```
-Read docs/ddi/11-integration-contract.md on member-3-drug-interactions. Confirm the final MedicalRecord model, record ID, user and profile ownership fields, prescription date and medicines array. Agree on a trustworthy current-status rule with the project owner before changing the schema.
-Document handling of discontinued, historical and ambiguous records. Preserve individual prescription boundaries, keep name strings in medicine entries and only include confirmed DDInter IDs when available.
-Verify cross-user and profile isolation with local test data. Share the resulting contract with Member 3. Do not store DDI results, expose patient documents or edit DDI code.
-```
-
-## 14. Before release
-
-Confirm the shared import window with the database owner. Repeat the isolation tests against the real record source and run the integrated page and dashboard smoke tests. Keep the existing dependency review and secrets scan in the release checklist.

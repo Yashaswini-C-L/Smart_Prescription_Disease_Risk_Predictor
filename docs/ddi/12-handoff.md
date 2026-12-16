@@ -1,75 +1,36 @@
-# Member 3 integration handoff — Task 10B
+# Member 3 handoff — Task 11
 
-## Current patient API — Task 10B
+Team main f3871d1 was merged. The application router, scoped adapter, protected page and sidebar are already wired. The data source reads Member 2’s MedicalRecord directly. The only outstanding UI integration is the dashboard.
 
-Built in the interaction router on `member-3-drug-interactions`. Member 1 still needs to mount the router and error adapter. Both prescription endpoints operate in contract mode until the real source is connected.
+Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
 
-All three GETs require a Bearer token via `protect`. Responses have `Cache-Control: no-store` and a top-level disclaimer. Success is `{ success: true, message, data, disclaimer }`. Errors are `{ success: false, message, disclaimer }`. The prescription endpoints take no body or query parameters. Only `req.user._id` reaches the source.
+The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
 
-| Path | Success data |
-| --- | --- |
-| `/api/interactions/prescriptions` | `{ prescriptions: Analysis[] }` |
-| `/api/interactions/summary` | `{ prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals: { major, moderate, minor, unknown }, highestSeverity, prescriptions: Analysis[] }` |
-| `/api/interactions/meta` | `{ source, datasetVersion, citation, disclaimer }` |
+## Dashboard change for Member 1
 
-Each current prescription is checked independently. Interactions across different prescriptions are not detected. The same pair appearing twice in separate prescriptions counts twice. Partial checks count as analyzed. Fewer than two distinct matches yields `not_enough_medicines` and “Not enough medicines to compare.” Over 20 matches within one prescription yields `review_required`. Neither contributes interaction counts. Highest severity is null without hits and unknown when only unclassified records exist.
-
-A connected source returning [] produces 200 with “No current prescriptions.”, an empty list and, for summary, zero counts and null highestSeverity. The default disconnected source throws and produces 503 with “Prescription records are not connected yet.” No result is stored.
-
-- 400 for selectors or bodies on prescription reads, 401 for missing or invalid authentication, 404 for unavailable paths.
-- 422 for more than 20 current prescriptions. The whole request is rejected before analysis. The cap bounds pair comparisons at 20 × 190 = 3,800 per request. Never truncate to the first 20.
-- Unexpected failures produce generic 500 responses. No medicine names, query strings or source errors enter DDI request logs.
-
-The default patient router omits search, resolve and manual check. Those handlers are retained for isolated regression tests. No catalog browsing is exposed.
-
-The only outstanding **DDI data connection** is the body of `backend/services/ddi/prescriptionSource.js`:
-
-```ts
-getCurrentPrescriptions(userId: Types.ObjectId): Promise<Array<{
-  id: string;
-  date: string;
-  medicines: Array<{ name: string; medicineId?: string }>;
-}>>
-```
-
-The default router already injects this function. Its argument is the protected user's ObjectId. Return only owned, current prescriptions, one stable string ID and ISO date per record. Supply only confirmed DDInter IDs. Otherwise pass the original generic name. Throw `PrescriptionSourceNotConnectedError` while disconnected. Return [] only after a successful complete read with no eligible records. No new route, storage or client wiring is needed to replace the source.
-
-The full backend suite passed 159/159 tests in 19 suites with zero skips. The isolated HTTP suite recorded 132 requests, 132 audit entries, unchanged collection counts and zero write commands during requests. Test users were removed. Authenticated-user isolation was verified with injected sources. Real record ownership and current-status filtering still require integration tests.
-
-Member 1 can import InteractionSummaryCard from ../components/ddi/InteractionSummaryCard in Dashboard.jsx and render `<InteractionSummaryCard />` within the existing providers. The dashboard was left unchanged. Confirm self-profile ownership before enabling real reads. The summary is computed on request. Do not use placeholder zeros for unavailable records.
-
-The full frontend suite passed 90/90 tests. Production and preview builds succeeded. [Browser evidence and labeled demo setup](10-frontend.md) cover Chromium and Firefox at 360, 768 and 1280 px. DDI_DEMO=1 selects the demo only in the loopback harness. Leave it unset for the disconnected state.
-
-## Exact lines Member 1 must integrate
-
-In backend/server.js, alongside existing app routes and before the generic 404 handler:
-
-```javascript
-app.use('/api/interactions', require('./routes/interactionRoutes'));
-app.use('/api/interactions', require('./routes/interactionRoutes').handleError);
-```
-
-The second line is a four-argument Express error handler exported on the router. It must precede the global error handler so upstream JSON parse/size errors use the DDI generic shape and disclaimer. Existing global CORS/method/sanitizer responses can terminate before the router; they retain Member 1's shapes. Do not claim the scoped adapter overrides those direct responses. Run an integrated smoke test after mounting. All three DDI routes already use `protect`; do not replace it or add a second authentication implementation. Reference lookups do not take patientProfileId. Record integration will need the separate ownership contract.
-
-In frontend/src/App.jsx:
+The team controller still sets `stats.drugInteractionsDetected` to 0 and Dashboard.jsx displays that placeholder under “Active Interactions”. It cannot indicate a completed check. Remove that tile in the dashboard and render this component once within AuthProvider and PatientProvider:
 
 ```jsx
-import DrugInteractions from './pages/DrugInteractions';
+import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
+
+// Inside Dashboard's existing layout
+<InteractionSummaryCard />
 ```
 
-Replace the existing interactions placeholder inside the existing protected Layout routes with:
+The card already calls `GET /api/interactions/summary?patientProfileId=<selectedPatient._id>` through the existing authenticated client. Do not call the endpoint twice. Profile changes reset the card and cancel the prior request. Keep empty, unavailable and loading states distinct. The card labels the recent window and total. Link to `/interactions` for full history if needed. Verify a profile switch and an unavailable dataset after dashboard integration. No change to Member 1's dashboard or its controller was made in Task 11.
 
-```jsx
-<Route path="interactions" element={<DrugInteractions />} />
-```
+## Task 11 verification — 17 December 2026
 
-The existing frontend/src/components/Sidebar.jsx already imports AlertTriangle and contains this entry; retain it exactly once:
+- Full backend npm test passed 171/171 in 24 suites (21.34 s). During 143 HTTP requests the monitor recorded 143 fixed-path audit entries and zero writes. Counts stayed at 1,939 medicines, 160,235 pairs, 25 medical records, five profiles and three users during the request window. Temporary fixtures were removed. The local two-account tests covered foreign and archived profiles, labs, name-only matching, an unmatched brand and unavailable catalogs. The 21-prescription case reported 20 in the window, one analyzed, 19 skipped, one outside the window. Equal-date boundaries matched the cursor and page reads.
+- Frontend Jest passed 102/102 in 14 suites (52.14 s). The first run failed the legacy 20-item checker test. Restricting repeated DOM queries to the picker and exact removal label preserved the assertions and timeout. The production React build compiled successfully.
+- The real Express app and production React build ran on loopback with TEST_MONGODB_URI and transient credentials. One disposable account had two profiles. One profile had a DDInter major pair in one prescription. The other had those same names split into two prescriptions. The browser used the real login, sidebar, Family Management selection and interaction routes. No demo harness or shared database was used.
 
-```jsx
-{ name: 'Drug Interaction', path: '/interactions', icon: AlertTriangle }
-```
+| Browser | 360 px | 768 px | 1280 px |
+| --- | --- | --- | --- |
+| Chromium 149 | Pass | Pass | Pass |
+| Firefox 151 | Pass | Pass | Pass |
 
-No extra dashboard, login, layout or auth-provider wrapper is required in the integrated application. Member 1 should run the full frontend suite after replacing the placeholder because existing route tests may need team-owned expectation updates.
+Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. The dashboard tile remains pending.
 
 ## Environment and setup
 
@@ -155,11 +116,10 @@ From frontend/:
 ```powershell
 $env:CI='true'
 npm test -- --watchAll=false --runInBand
-npm run build:ddi
 npm run build
 ```
 
-The Vite build includes the DDI page through the temporary entry. The CRA build currently validates Member 1's unchanged App.jsx and still contains its placeholder until the documented route replacement. Run both `npm audit --omit=dev --json` and `npm audit --json` in each directory. [Task 9 close-out](14-closeout.md) separates production flags from toolchain ownership: backend production has 3 affected-package entries, full backend 5; frontend has 70 under either command because Member 1 lists CRA/testing tools as dependencies. No audit fix/force upgrade was run. Module 3 csv-parse 6.2.1 has no non-breaking fix; its proposed 7.x upgrade remains a separate decision.
+The production build includes the integrated page. Run both `npm audit --omit=dev --json` and `npm audit --json` in each directory. [Task 9 close-out](14-closeout.md) separates production flags from toolchain ownership: backend production has 3 affected-package entries, full backend 5; frontend has 70 under either command because Member 1 lists CRA/testing tools as dependencies. No audit fix/force upgrade was run. Module 3 csv-parse 6.2.1 has no non-breaking fix; its proposed 7.x upgrade remains a separate decision.
 
 ## Remove only after successful integrated smoke tests
 
@@ -169,4 +129,4 @@ Local-only backend/dev/ddiLocal.js, ddiDemoSource.js, ddiServer.js, ddiToken.js 
 
 ## Release decisions
 
-Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Firefox and Chromium passed the Task 10B local checks. Safari and assistive-technology checks remain open. Confirm the real source contract and perform the application mounts before release.
+Resolve critical/high dependency audit findings with the team before deployment; major-version fixes need compatibility testing. Task 9 fixes a reproduced synchronization race in the DDI test helper and adds a deferred-response regression: an existing duplicate chip is no longer treated as completion of a new request. The exact historical Task 8 failure cannot be attributed retrospectively because its original assertion output was truncated. See the before/after full-suite campaign evidence in [14-closeout.md](14-closeout.md); keep full CI diagnostics rather than retries. Firefox and Chromium passed the Task 10B local checks. Safari and assistive-technology checks remain open. Verify dashboard integration before release.

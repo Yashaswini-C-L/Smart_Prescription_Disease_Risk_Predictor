@@ -308,7 +308,7 @@ No blocking decision is needed for this implementation. The 20-distinct-medicine
 
 ## Task 10A — independent prescriptions
 
-backend/services/ddi/prescriptionAnalysis.js exports three CommonJS functions. The caller selects authorized current records. Dates are passed through without inferring treatment duration. Interactions across different prescriptions are not detected.
+backend/services/ddi/prescriptionAnalysis.js exports three CommonJS functions. The source selects authorized saved records. Dates are passed through without inferring treatment duration. Interactions across different prescriptions are not detected.
 
 - await analyzePrescription({ id, date, medicines: [{ name, medicineId? }] }) returns one Analysis. Supplied IDs take precedence. A malformed ID throws and a missing catalog ID remains not_found without name fallback. Names alone use resolveMedicine. Only exact matches or confirmed catalog IDs enter checkInteractionsByIds. Deduplication and ordering use the ID within one prescription.
 - await analyzePrescriptions(list) returns Analysis[] in input order. Each item gets a separate check. Invalid inputs or reference failures propagate to the caller.
@@ -319,3 +319,11 @@ Analysis contains id, date, medicinesInvolved (unique catalog matches with id an
 Statuses are complete, partial (excluded entries), not_enough_medicines (under two distinct matches) and review_required (over 20). Both skipped states have empty interactions. Never truncate or interpret an unchecked prescription as a negative finding. The text object centralizes prescription wording. Unknown displays “Recorded, severity not classified.”
 
 Local verification on 16 December 2026 used the loopback TEST_MONGODB_URI. Seven prescription tests passed, including a real major pair split across two prescriptions, reversal, exclusions, missing IDs, duplicate labels, limits and no-record handling. The aggregate fixture checked five prescriptions with hits and skipped one. Counts were major 2, moderate 1, minor 1 and unknown 1. Command monitoring detected no writes from analysis and the console spy test detected no output. The existing HTTP suite separately manages a temporary user fixture.
+
+## Task 11 — selection and scope
+
+Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
+
+The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
+
+The saved path passes only names to the existing analysis functions. The optional confirmed-ID input remains a service capability. See [HTTP limits](09-api.md).
