@@ -255,7 +255,7 @@ All endpoints require `Authorization: Bearer <token>` and derive `accountOwnerId
 
 Branch: `member3-drug-interaction`. The four authenticated stateless reference endpoints are documented in the **DDI reference API — Task 6** section below and [09-api.md](ddi/09-api.md). Current medicine search is `/api/interactions/medicines/search`, not `/api/medicines`. `/check` accepts either `medicineIds` or `names`, never `medicines` or `patientProfileId`. DDInter IDs are strings, and severity is major/moderate/minor/unknown. No descriptions or clinical recommendations are present in the reference data.
 
-The earlier proposed patient-specific check example and alerts-history endpoint are superseded. There is no `/api/interactions/alerts`, result persistence, allergy assessment or saved-prescription lookup in the current code. Member 2's record model is absent. [11-integration-contract.md](ddi/11-integration-contract.md) specifies the future self-owned records/provenance and recomputed-dashboard contract; those functions/routes are not yet callable. No new endpoint or saved-medicines button was added in Task 8.
+The earlier proposed patient-specific check example and alerts-history endpoint are superseded. There is no `/api/interactions/alerts`, result persistence, allergy assessment or saved-prescription lookup in the current code. Member 2's record model is absent. [11-integration-contract.md](ddi/11-integration-contract.md) specifies the future self-owned records/provenance and recomputed-dashboard contract; the analysis functions accept supplied records, while retrieval and routes remain pending. No new endpoint or saved-medicines button was added in Task 8.
 
 ---
 
@@ -417,3 +417,13 @@ app.use('/api/interactions', require('./routes/interactionRoutes').handleError);
 No server/auth changes were made here. Earlier middleware that sends a response directly remains outside the router; Member 1 owns any application-wide disclaimer policy for those responses. No rate limiter or package was added.
 
 Validation passed 15 API tests spanning 108 HTTP requests, with zero endpoint write commands and unchanged collection counts. The normal full backend `npm test` passed **148 tests in 19 suites, zero failures**. All live test reads used `TEST_MONGODB_URI` against the isolated local development database. The temporary authentication fixture was cleaned up.
+
+## Planned prescription endpoints (Task 10A)
+
+Neither route is mounted or implemented. Under /api/interactions, both GET requests will use protect and server-verified self ownership. They accept no body or patient selector. Only eligible current prescriptions enter analysis. Interactions across different prescriptions are not detected.
+
+- GET /prescriptions will return { success: true, data: { prescriptions: Analysis[] }, disclaimer }.
+- GET /summary will return { success: true, data: Summary, disclaimer }. Summary contains prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity and prescriptions (the same analysis list). A pair present in two prescriptions counts twice.
+- Failed or incomplete record retrieval must report unavailable through the existing error envelope. An empty eligible list yields an empty list, zero counts and null highestSeverity. A single checkable medicine yields not_enough_medicines for that prescription.
+
+See [analysis shapes](ddi/08-interaction-checking.md) and [ownership contract](ddi/11-integration-contract.md).

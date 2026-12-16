@@ -539,3 +539,13 @@ Import [DDI.postman_collection.json](postman/DDI.postman_collection.json). Its `
 No new package, rate limiter, frontend, server edit, auth edit, patient-profile change, reference-data import or production migration was made. The existing generic-only, severity-only and pairwise limitations still apply.
 
 Member 1 must add the documented route and error-adapter mounts. The team should retain the explicit distinction between these stateless reference checks and any future patient-specific persisted checks. No further ID decision is needed: using DDInter IDs was approved. Task 7 is not started; commits remain local and must not be pushed without instruction.
+
+## Planned prescription endpoints (Task 10A)
+
+Neither route is mounted or implemented. Under /api/interactions, both GET requests will use protect and server-verified self ownership. They accept no body or patient selector. Only eligible current prescriptions enter analysis. Interactions across different prescriptions are not detected.
+
+- GET /prescriptions will return { success: true, data: { prescriptions: Analysis[] }, disclaimer }.
+- GET /summary will return { success: true, data: Summary, disclaimer }. Summary contains prescriptionsAnalyzed, prescriptionsWithInteractions, prescriptionsNotChecked, severityTotals, highestSeverity and prescriptions (the same analysis list). A pair present in two prescriptions counts twice.
+- Failed or incomplete record retrieval must report unavailable through the existing error envelope. An empty eligible list yields an empty list, zero counts and null highestSeverity. A single checkable medicine yields not_enough_medicines for that prescription.
+
+See [analysis shapes](08-interaction-checking.md) and [ownership contract](11-integration-contract.md).

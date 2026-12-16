@@ -1,12 +1,16 @@
 # Member 3 integration handoff
 
-15 December 2026. Working branch: `member3-drug-interaction` in `surabhi0770/Smart-Prescription`. No push to the Yashaswini repository is authorized without asking the user. This document contains integration instructions; server.js, auth, dashboard and Member 1 frontend source have not been edited.
+16 December 2026. Team branch member-3-drug-interactions. Task 10A changes only DDI analysis, tests and documentation.
 
 ## What is ready and what is blocked
 
 Ready: reference models/import/verifier, generic-name resolver, stateless pair checker, four protected API endpoints and the responsive DrugInteractions page. Medicine IDs are DDInter strings; User/PatientProfile IDs remain ObjectIds. No descriptions, brand mappings or saved check collection exist.
 
-Blocked on Member 2: saved-prescription reads, record provenance, Use my saved medicines button and dashboard computation from saved medicines. The real medical-record model/routes/UI are absent. Agree [11-integration-contract.md](11-integration-contract.md) before implementing them. Do not use the dashboard's existing zero placeholders as completed DDI results.
+Task 10A adds independent analysis and dashboard aggregation in backend/services/ddi/prescriptionAnalysis.js. Member 2 must supply authorized current records before integration. Call analyzePrescriptions on separate records, then summarizeAnalyses on its results. Never pool medicines. Interactions across different prescriptions are not detected. A recurring pair counts once per prescription. Display partial and skipped states explicitly.
+
+GET /api/interactions/prescriptions and GET /api/interactions/summary are planned only. Do not mount them yet. See [ownership and responses](11-integration-contract.md). Dashboard placeholders do not represent completed checks.
+
+The final local backend npm test run passed 155 tests in 19 suites with zero failures or skips in 14.569 seconds, including seven prescription tests.
 
 ## Exact lines Member 1 must integrate
 

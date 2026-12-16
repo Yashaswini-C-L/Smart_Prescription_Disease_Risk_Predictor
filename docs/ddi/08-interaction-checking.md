@@ -305,3 +305,17 @@ The snapshot has severity-only reference records, with no descriptions, brands o
 The checker assumes the verified snapshot is immutable while serving a request; the sentinel cannot detect arbitrary missing records or concurrent reference-data changes. A future approved dataset replacement must update the pinned version and rerun import verification. Current tests sample twenty severity records and exercise service behavior; they do not constitute clinical validation.
 
 No blocking decision is needed for this implementation. The 20-distinct-medicine limit and partial-check contract are documented for review before API work. Commits remain local; nothing was pushed. Task 6 has not started.
+
+## Task 10A — independent prescriptions
+
+backend/services/ddi/prescriptionAnalysis.js exports three CommonJS functions. The caller selects authorized current records. Dates are passed through without inferring treatment duration. Interactions across different prescriptions are not detected.
+
+- await analyzePrescription({ id, date, medicines: [{ name, medicineId? }] }) returns one Analysis. Supplied IDs take precedence. A malformed ID throws and a missing catalog ID remains not_found without name fallback. Names alone use resolveMedicine. Only exact matches or confirmed catalog IDs enter checkInteractionsByIds. Deduplication and ordering use the ID within one prescription.
+- await analyzePrescriptions(list) returns Analysis[] in input order. Each item gets a separate check. Invalid inputs or reference failures propagate to the caller.
+- summarizeAnalyses(results) returns Summary synchronously. prescriptionsAnalyzed counts complete and partial checks. prescriptionsWithInteractions counts checked prescriptions with any record, including unknown. prescriptionsNotChecked counts skipped prescriptions. severityTotals sums major, moderate, minor and unknown occurrences. The same pair in two prescriptions counts twice. highestSeverity uses the highest classified level, unknown for unknown-only results and null for no recorded interaction. prescriptions retains all results.
+
+Analysis contains id, date, medicinesInvolved (unique catalog matches with id and genericName), interactions (existing pair objects with both names, severity, descriptionAvailable false and description null), notChecked (unresolved resolver items or { input, medicineId, status: 'not_found' }), status, message, notice, title, section, medicinesLabel, advice and disclaimer. Checked results also include explanation and recommendation, null without hits. Display the notice and exclusions alongside a partial result. No-record wording applies only to checked pairs.
+
+Statuses are complete, partial (excluded entries), not_enough_medicines (under two distinct matches) and review_required (over 20). Both skipped states have empty interactions. Never truncate or interpret an unchecked prescription as a negative finding. The text object centralizes prescription wording. Unknown displays “Recorded, severity not classified.”
+
+Local verification on 16 December 2026 used the loopback TEST_MONGODB_URI. Seven prescription tests passed, including a real major pair split across two prescriptions, reversal, exclusions, missing IDs, duplicate labels, limits and no-record handling. The aggregate fixture checked five prescriptions with hits and skipped one. Counts were major 2, moderate 1, minor 1 and unknown 1. Command monitoring detected no writes from analysis and the console spy test detected no output. The existing HTTP suite separately manages a temporary user fixture.
