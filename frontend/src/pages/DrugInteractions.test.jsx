@@ -1,17 +1,23 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
-import DrugInteractions, { DISCLAIMER } from './DrugInteractions';
+import DrugInteractions, { DISCLAIMER, ManualChecker } from './DrugInteractions';
+import InteractionSummaryCard from '../components/ddi/InteractionSummaryCard';
+import { usePatient } from '../services/PatientContext';
 import InteractionResults from '../components/ddi/InteractionResults';
 import fixture from '../components/ddi/__fixtures__/reference.json';
 import { interactionService } from '../services/interactionService';
 
+jest.mock('../services/AuthContext', () => ({ useAuth: () => ({}) }));
+jest.mock('../services/PatientContext', () => ({ usePatient: jest.fn() }));
+
 jest.mock('../services/interactionService', () => ({
   ...jest.requireActual('../services/interactionService'),
-  interactionService: { search: jest.fn(), resolve: jest.fn(), check: jest.fn(), meta: jest.fn() }
+  interactionService: { summary: jest.fn(), search: jest.fn(), resolve: jest.fn(), check: jest.fn(), meta: jest.fn() }
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  usePatient.mockReturnValue({});
   interactionService.meta.mockResolvedValue(fixture.meta);
   interactionService.search.mockResolvedValue(fixture.search);
   interactionService.resolve.mockImplementation(async ([name]) => {
@@ -41,7 +47,7 @@ async function choosePair(result) {
 }
 
 test('empty page always shows the disclaimer and loads actual source/citation', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   expect(screen.getByText(DISCLAIMER)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Check interactions' })).toBeDisabled();
   expect(await screen.findByText(fixture.meta.data.citation)).toBeVisible();
@@ -52,7 +58,7 @@ test('autocomplete debounces, aborts replaced requests and ignores stale results
   jest.useFakeTimers();
   let finishOld;
   interactionService.search.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'wa' } });
   await act(async () => { jest.advanceTimersByTime(200); });
   expect(interactionService.search).not.toHaveBeenCalled();
@@ -68,7 +74,7 @@ test('autocomplete debounces, aborts replaced requests and ignores stale results
 });
 
 test('combobox arrow keys, Escape and Enter support explicit selection', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'war' } });
   await screen.findByRole('option', { name: 'Warfarin', exact: true });
   fireEvent.keyDown(input(), { key: 'ArrowDown' });
@@ -83,14 +89,14 @@ test('combobox arrow keys, Escape and Enter support explicit selection', async (
 
 test('autocomplete loading and no-match states are announced', async () => {
   interactionService.search.mockResolvedValue({ ...fixture.search, data: { medicines: [] } });
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'zzzzzzzzzzzz' } });
   expect(screen.getByText('Searching the reference database…')).toBeVisible();
   expect(await screen.findByText(/No matching generic names/)).toBeVisible();
 });
 
 test('a real misspelling is never accepted until its suggestion is clicked', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'metformn' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
   expect(await screen.findByText(/Did you mean/)).toBeVisible();
@@ -101,7 +107,7 @@ test('a real misspelling is never accepted until its suggestion is clicked', asy
 });
 
 test('brand input stays unresolved and requests a generic name', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'Panadol' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
   expect((await screen.findAllByText(/brand names are not supported/)).length).toBeGreaterThan(0);
@@ -109,7 +115,7 @@ test('brand input stays unresolved and requests a generic name', async () => {
 });
 
 test('duplicate IDs are not added and removal clears previous results', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.major);
   await add('Warfarin');
   expect(screen.getByText(/already selected/)).toBeVisible();
@@ -122,7 +128,7 @@ test('duplicate IDs are not added and removal clears previous results', async ()
 });
 
 test('duplicate addition waits for the current response even when its chip already exists', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await add('Warfarin');
   let release;
   interactionService.resolve.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
@@ -140,7 +146,7 @@ test('duplicate addition waits for the current response even when its chip alrea
 });
 
 test('20 actual catalog medicines are allowed; a 21st cannot be added until one is removed', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   for (const medicine of fixture.catalog.slice(0, 20)) await add(medicine.genericName);
   expect(screen.getByLabelText('20 of 20 medicines selected')).toBeVisible();
   expect(input()).toBeDisabled();
@@ -155,7 +161,7 @@ test('20 actual catalog medicines are allowed; a 21st cannot be added until one 
 });
 
 test('real major record displays severity, absent description, advice and focuses result heading', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.major);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   await screen.findByRole('heading', { name: 'Warfarin + Acetylsalicylic acid' });
@@ -167,7 +173,7 @@ test('real major record displays severity, absent description, advice and focuse
 
 test('real unknown severity is recorded but not classified, never minor', async () => {
   interactionService.check.mockResolvedValue(fixture.unknown);
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.unknown);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   expect(await screen.findByText('Recorded, severity not classified')).toBeVisible();
@@ -177,7 +183,7 @@ test('real unknown severity is recorded but not classified, never minor', async 
 
 test('a real absent pair uses database-specific no-record wording', async () => {
   interactionService.check.mockResolvedValue(fixture.noRecord);
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.noRecord);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   expect(await screen.findByRole('heading', { name: 'No interaction found in this database' })).toBeVisible();
@@ -193,7 +199,7 @@ test('partial responses list unresolved input and retain only the matched check'
 
 test('pending free text remains visibly excluded when checking confirmed IDs', async () => {
   interactionService.check.mockResolvedValue(fixture.noRecord);
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.noRecord);
   fireEvent.change(input(), { target: { value: 'Panadol' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
@@ -206,7 +212,7 @@ test('pending free text remains visibly excluded when checking confirmed IDs', a
 test('changing the selection aborts an in-flight check and ignores its stale response', async () => {
   let finish;
   interactionService.check.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.major);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   const signal = interactionService.check.mock.calls[0][1].signal;
@@ -217,7 +223,7 @@ test('changing the selection aborts an in-flight check and ignores its stale res
 });
 
 test('dose/form stripping is reported from the real resolver response', async () => {
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   fireEvent.change(input(), { target: { value: 'metformin 500mg tablet' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add name', exact: true }));
   await screen.findByRole('button', { name: 'Remove Metformin' });
@@ -227,7 +233,7 @@ test('dose/form stripping is reported from the real resolver response', async ()
 test('network and backend failures remain errors with an always-visible disclaimer', async () => {
   interactionService.meta.mockRejectedValue(new Error('Network Error'));
   interactionService.check.mockRejectedValue({ response: { status: 503 } });
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   expect(await screen.findByText('Unable to reach the interaction service. Check your connection and try again.')).toBeVisible();
   expect(screen.getByText(DISCLAIMER)).toBeVisible();
   await choosePair(fixture.major);
@@ -240,11 +246,78 @@ test('DDI selections and results never write to browser storage or console', asy
   const storage = jest.spyOn(Storage.prototype, 'setItem');
   const log = jest.spyOn(console, 'log');
   const info = jest.spyOn(console, 'info');
-  render(<DrugInteractions />);
+  render(<ManualChecker />);
   await choosePair(fixture.major);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   await screen.findByRole('heading', { name: 'Warfarin + Acetylsalicylic acid' });
   expect(storage).not.toHaveBeenCalled();
   expect(log).not.toHaveBeenCalled();
   expect(info).not.toHaveBeenCalled();
+});
+
+function snapshot() {
+  const prescriptions = ['major', 'unknown', 'noRecord'].map(key => {
+    const { checkedMedicines, interactions } = fixture[key].data.check;
+    return {
+      id: key, date: '2026-12-16', medicinesInvolved: checkedMedicines,
+      status: 'complete', notChecked: [], interactions: interactions.map(hit => ({
+        ...hit, message: hit.severity === 'unknown' ? 'Recorded, severity not classified.' : hit.message
+      })),
+      message: interactions.length ? 'Potential drug interaction detected' : 'No interaction found in this database for this prescription',
+      explanation: 'These medicines may interact when taken together.',
+      recommendation: 'Recommendation: Consult your doctor or pharmacist before taking them together.',
+      advice: 'Do not stop or change any medicine without professional advice.'
+    };
+  });
+  prescriptions.push({
+    id: 'single', date: '2026-12-16', status: 'not_enough_medicines',
+    medicinesInvolved: prescriptions[0].medicinesInvolved.slice(0, 1),
+    notChecked: [fixture.suggestions.data.items[0]], interactions: [], message: 'Not enough medicines to compare.'
+  });
+  return { data: { prescriptions, prescriptionsAnalyzed: 3, prescriptionsNotChecked: 1,
+    prescriptionsWithInteractions: 2, highestSeverity: 'major',
+    severityTotals: { major: 1, moderate: 0, minor: 0, unknown: 1 } }, disclaimer: DISCLAIMER };
+}
+
+test('prescription view has no catalog, isolates cards and displays all outcomes', async () => {
+  interactionService.summary.mockResolvedValue(snapshot());
+  render(<DrugInteractions />);
+  expect(screen.getByText('Checking current prescriptions…')).toBeVisible();
+  const cards = await screen.findAllByRole('article');
+  expect(cards).toHaveLength(4);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(interactionService.search).not.toHaveBeenCalled();
+  expect(within(cards[0]).getByText('Major')).toBeVisible();
+  expect(within(cards[0]).getByText(/Recommendation: Consult/)).toBeVisible();
+  expect(within(cards[1]).getByText('Recorded, severity not classified.')).toBeVisible();
+  expect(within(cards[2]).getByText('No interaction found in this database for this prescription')).toBeVisible();
+  expect(within(cards[3]).getByText('Not enough medicines to compare.')).toBeVisible();
+  expect(within(cards[3]).getByText(/— not checked/)).toBeVisible();
+  expect(screen.getByText(DISCLAIMER)).toBeVisible();
+});
+
+test('dashboard card shows counts without medicine cards and hides self data on a family profile', async () => {
+  interactionService.summary.mockResolvedValue(snapshot());
+  const view = render(<InteractionSummaryCard />);
+  expect(await screen.findByText('With interactions')).toBeVisible();
+  expect(screen.getByText('2')).toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+  usePatient.mockReturnValue({ selectedPatient: { relationship: 'parent' } });
+  view.rerender(<InteractionSummaryCard />);
+  expect(screen.getByText(/only for your own profile/)).toBeVisible();
+  expect(screen.queryByText('With interactions')).toBeNull();
+  expect(interactionService.summary).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [{ response: { status: 503 } }, 'Prescription records are not available yet.'],
+  [{ response: { status: 500 } }, 'The interaction service is unavailable. Please try again.'],
+  [new Error('Network Error'), 'Unable to reach the interaction service. Check your connection and try again.']
+])('failure is distinct from a successful empty retry (%#)', async (failure, message) => {
+  interactionService.summary.mockRejectedValueOnce(failure).mockResolvedValueOnce({ data: { prescriptions: [] } });
+  render(<DrugInteractions />);
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText('No current prescriptions.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No current prescriptions.')).toBeVisible();
 });

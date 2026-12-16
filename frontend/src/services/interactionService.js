@@ -3,6 +3,10 @@ import api from './api';
 // Member 1's client supplies the Bearer token and handles auth:expired on 401.
 // Medicine IDs are opaque strings. No health inputs are stored or logged here.
 export const interactionService = {
+  async summary({ signal } = {}) {
+    const response = await api.get('/interactions/summary', { signal });
+    return { ...response.data, demoLabel: response.headers['x-ddi-demo'] };
+  },
   async search(q, { signal, limit = 10 } = {}) {
     return (await api.get('/interactions/medicines/search', { params: { q, limit }, signal })).data;
   },
