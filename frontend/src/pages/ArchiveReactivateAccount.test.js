@@ -42,7 +42,7 @@ const renderArchiveFlow = (initialPath = '/profile') =>
   render(
     <AuthProvider>
       <PatientProvider>
-        <MemoryRouter initialEntries={[initialPath]}>
+        <MemoryRouter useTransitions={false} initialEntries={[initialPath]}>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route

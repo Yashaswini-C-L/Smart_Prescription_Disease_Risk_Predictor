@@ -47,7 +47,8 @@ function App() {
   return (
     <AuthProvider>
       <PatientProvider>
-        <BrowserRouter>
+        {/* Keep login redirects in the same update as clearing the session. */}
+        <BrowserRouter useTransitions={false}>
           <Routes>
             {/* Public Auth Routes */}
             <Route path="/login" element={<Login />} />
