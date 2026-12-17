@@ -51,8 +51,17 @@ async function analyzePrescription({ id, date, medicines }) {
   }
   for (const name of [...names].sort()) {
     const item = await resolveMedicine(name);
-    if (item.status === 'matched') matched.set(item.medicine.id, item.medicine);
-    else excluded.set('name:' + item.normalizedInput, item);
+    if (item.status !== 'matched') {
+      excluded.set('name:' + item.normalizedInput, item);
+      continue;
+    }
+    const medicine = item.medicine;
+    // Keep the first alias in sorted order even if the canonical name also appears.
+    if (item.matchedVia === 'synonym' && !matched.get(medicine.id)?.alias) {
+      matched.set(medicine.id, { ...medicine, matchedVia: 'synonym', alias: item.input });
+    } else if (!matched.has(medicine.id)) {
+      matched.set(medicine.id, medicine);
+    }
   }
   const keys = [...matched.keys()].sort();
   const notChecked = [...excluded.keys()].sort().map(key => excluded.get(key));
@@ -69,7 +78,7 @@ async function analyzePrescription({ id, date, medicines }) {
     ...item, message: item.severity === 'unknown' ? text.unknown : text.explanation
   }));
   return {
-    ...base, medicinesInvolved: check.checkedMedicines, interactions,
+    ...base, interactions,
     status: notChecked.length ? 'partial' : 'complete',
     message: interactions.length ? text.detected : text.noRecord,
     explanation: interactions.length ? text.explanation : null,

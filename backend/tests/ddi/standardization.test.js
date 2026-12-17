@@ -14,6 +14,36 @@ before(async () => {
   dbService = createStandardizer(medicines, Medicine);
 });
 after(() => mongoose.disconnect());
+test('every curated alias resolves to one real, unambiguous catalog target', async () => {
+  const synonyms = require('../../services/ddi/synonyms.json');
+  assert.ok(synonyms.length);
+  for (const { alias, canonical, sourceUrl } of synonyms) {
+    assert.equal(new URL(sourceUrl).protocol, 'https:');
+    const matches = medicines.filter(m => m.genericName === canonical);
+    assert.equal(matches.length, 1, 'Missing or ambiguous canonical name: ' + canonical);
+    const result = await service.resolveMedicine('  ' + alias.toUpperCase() + '  ');
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matchedVia, 'synonym');
+    assert.equal(result.medicine.id, matches[0]._id);
+    assert.equal((await service.resolveMany([alias, canonical])).medicines.length, 1);
+    const withoutTarget = createStandardizer(medicines.filter(m => m._id !== matches[0]._id));
+    assert.notEqual((await withoutTarget.resolveMedicine(alias)).status, 'matched');
+  }
+});
+
+test('recognized doses allow exact aliases, never brands, qualifiers or fuzzy acceptance', async () => {
+  const dose = await service.resolveMedicine('aspirin 500mg tablet');
+  assert.equal(dose.matchedVia, 'synonym');
+  assert.deepEqual(dose.stripped, ['500mg', 'tablet']);
+  assert.equal((await service.resolveMedicine('Panadol')).status, 'not_found');
+  assert.notEqual((await service.resolveMedicine('aspirin / warfarin')).status, 'matched');
+  assert.notEqual((await service.resolveMedicine('aspirin hydrochloride')).status, 'matched');
+  assert.notEqual((await service.resolveMedicine('aspirn')).status, 'matched');
+  const fuzzy = await service.resolveMedicine('warfarinn');
+  assert.equal(fuzzy.status, 'suggestions');
+  assert.equal(fuzzy.candidates[0].medicine.genericName, 'Warfarin');
+});
+
 test('every existing search field remains unchanged', () => {
   assert.equal(medicines.length, 1939);
   for (const m of medicines) assert.equal(normalizeInput(m.genericName), m.searchName);

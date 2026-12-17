@@ -1,5 +1,6 @@
 const Medicine = require('../../models/Medicine');
 const { normalizeInput } = require('../../shared/medicineName');
+const synonyms = require('./synonyms.json');
 
 // Levenshtein distance with linear memory, no language or clinical inference.
 function distance(a, b) {
@@ -24,6 +25,14 @@ function createStandardizer(medicines, model = null) {
   }
   const exact = new Map();
   for (const m of all) exact.set(m.searchName, [...(exact.get(m.searchName) ?? []), m]);
+  // Only a unique catalog target is eligible. Never chain synonyms or fuzzy-match them.
+  const aliases = new Map();
+  for (const { alias, canonical } of synonyms) {
+    const key = normalizeInput(alias);
+    const targets = exact.get(normalizeInput(canonical));
+    if (aliases.has(key)) throw new Error('Duplicate normalized DDI synonym');
+    if (targets?.length === 1) aliases.set(key, targets[0]);
+  }
   async function resolveMedicine(text) {
     const normalizedInput = normalizeInput(text);
     if (normalizedInput.length > 256) throw new RangeError('Medicine input exceeds 256 characters');
@@ -41,6 +50,9 @@ function createStandardizer(medicines, model = null) {
     const base = { input: text, normalizedInput, query, stripped };
     const found = exact.get(query) ?? [];
     if (found.length === 1) return { ...base, status: 'matched', medicine: publicMedicine(found[0]) };
+    if (!found.length && aliases.has(query)) {
+      return { ...base, status: 'matched', matchedVia: 'synonym', medicine: publicMedicine(aliases.get(query)) };
+    }
     const candidates = found.length ? found.map(m => ({ medicine: publicMedicine(m), score: 1, reason: 'ambiguous_exact' })) :
       all.flatMap(m => {
         if (query.length < 4) return [];

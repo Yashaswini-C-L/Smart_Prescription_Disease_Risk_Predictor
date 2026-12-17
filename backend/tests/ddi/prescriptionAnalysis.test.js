@@ -26,6 +26,42 @@ after(async () => {
   assert.deepEqual([...commands].filter(name => !['find', 'getMore', 'killCursors', 'endSessions'].includes(name)), []);
 });
 
+test('verified alias and canonical spellings produce the same pair and one medicine per ID', async () => {
+  const warfarin = { name: 'Warfarin' };
+  const alias = { name: 'Aspirin' };
+  const canonical = { name: 'Acetylsalicylic acid' };
+  const direct = await analyzePrescription(rx([warfarin, canonical]));
+  const viaAlias = await analyzePrescription(rx([warfarin, alias]));
+  assert.equal(direct.interactions.length, 1);
+  assert.equal(direct.interactions[0].severity, 'major');
+  assert.deepEqual(viaAlias.interactions, direct.interactions);
+  assert.equal(viaAlias.status, 'complete');
+  assert.deepEqual(viaAlias.notChecked, []);
+  const mapped = viaAlias.medicinesInvolved.find(m => m.matchedVia === 'synonym');
+  assert.equal(mapped.alias, alias.name);
+  assert.equal(mapped.genericName, canonical.name);
+  for (const entries of [[alias, canonical, warfarin], [warfarin, canonical, alias]]) {
+    assert.deepEqual(await analyzePrescription(rx(entries)), viaAlias);
+  }
+  const one = await analyzePrescription(rx([alias, canonical]));
+  assert.equal(one.status, 'not_enough_medicines');
+  assert.equal(one.medicinesInvolved.length, 1);
+});
+
+test('aliases stay prescription-scoped and unresolved names do not enter checks', async () => {
+  const split = await analyzePrescriptions([rx([{ name: 'Warfarin' }]), rx([{ name: 'aspirin' }], 2)]);
+  assert.equal(summarizeAnalyses(split).prescriptionsWithInteractions, 0);
+  for (const item of split) {
+    assert.equal(item.status, 'not_enough_medicines');
+    assert.equal(item.medicinesInvolved.length, 1);
+    assert.deepEqual(item.interactions, []);
+  }
+  const incomplete = await analyzePrescription(rx(['aspirin', 'Panadol', 'warfarinn'].map(name => ({ name }))));
+  assert.deepEqual(incomplete.notChecked.map(item => item.status), ['not_found', 'suggestions']);
+  assert.equal(incomplete.medicinesInvolved.length, 1);
+  assert.deepEqual(incomplete.interactions, []);
+});
+
 test('real pair, ID priority, name resolution, duplicate removal and reversal', async () => {
   const [a, b] = pairs[0];
   const inputs = [{ ...a, name: b.name }, { name: b.name }, a, { name: a.name }];

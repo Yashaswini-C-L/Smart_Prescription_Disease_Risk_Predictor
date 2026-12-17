@@ -1,0 +1,22 @@
+[
+  {
+    "alias": "Aspirin",
+    "canonical": "Acetylsalicylic acid",
+    "sourceUrl": "https://meshb.nlm.nih.gov/record/ui?ui=D001241"
+  },
+  {
+    "alias": "Paracetamol",
+    "canonical": "Acetaminophen",
+    "sourceUrl": "https://meshb.nlm.nih.gov/record/ui?ui=D000082"
+  },
+  {
+    "alias": "Adrenaline",
+    "canonical": "Epinephrine",
+    "sourceUrl": "https://meshb.nlm.nih.gov/record/ui?ui=D004837"
+  },
+  {
+    "alias": "Albuterol",
+    "canonical": "Salbutamol",
+    "sourceUrl": "https://meshb.nlm.nih.gov/record/ui?ui=D000420"
+  }
+]
