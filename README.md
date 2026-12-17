@@ -53,9 +53,9 @@ Smart_Prescription_Disease_Risk_Predictor/
 | Team Member | Branch Name | Assigned Functional Scope |
 | :--- | :--- | :--- |
 | **Member 1 (You)** | `member-1-auth-dashboard` | Initial repo setup, React frontend, Node backend, JWT authentication, Patient profile, Main dashboard |
-| **Member 2** | `member-2-records` | Prescription & Lab Report upload, OCR extraction, chronological medical history timeline |
-| **Member 3** | `member-3-interactions` | Drug-drug interaction database matching, severity alerts, safety recommendations |
-| **Member 4** | `member-4-ml-roadmap` | Scikit-learn disease risk models, FastAPI inference, lab test recommendation, health monitoring roadmap |
+| **Member 2** | `member-2-medical-records` | Prescription & Lab Report upload, OCR extraction, chronological medical history timeline |
+| **Member 3** | `member-3-drug-interactions` | Drug-drug interaction database matching, severity alerts, safety recommendations |
+| **Member 4** | `member-4-ml-prediction` | Scikit-learn disease risk models, FastAPI inference, lab test recommendation, health monitoring roadmap |
 
 ---
 
@@ -108,7 +108,7 @@ Automated DDI database tests require a local MongoDB instance and **must never t
    New-Item -ItemType Directory -Force -Path C:\data\db | Out-Null
    mongod --dbpath C:\data\db --bind_ip 127.0.0.1 --port 27017
    ```
-2. Target a local `_test` or `_dev` database via `TEST_MONGODB_URI` (for example `mongodb://127.0.0.1:27017/smart_prescription_test`) and provide an ephemeral test `JWT_SECRET` (>= 32 characters) in the test shell:
+2. First populate the separate test database using the [dataset steps](#setup-and-dataset) with a temporary local `MONGODB_URI` in a separate shell. Keep the app on its own development database. Target a local `_test` or `_dev` database via `TEST_MONGODB_URI` (for example `mongodb://127.0.0.1:27017/smart_prescription_test`) and provide an ephemeral test `JWT_SECRET` (>= 32 characters) in the test shell:
    ```powershell
    $env:TEST_MONGODB_URI='mongodb://127.0.0.1:27017/smart_prescription_test'
    $env:JWT_SECRET='<ephemeral-32plus-char-test-secret>'
@@ -124,7 +124,7 @@ Automated DDI database tests require a local MongoDB instance and **must never t
    ```bash
    npm install
    ```
-3. Start the React development server:
+3. The API defaults to the local backend on port 5000. For a different base URL, set `REACT_APP_API_URL` including `/api` before starting or building (see `frontend/.env.example`). Start the React development server:
    ```bash
    npm start
    ```
@@ -179,16 +179,15 @@ From `backend/`, point `MONGODB_URI` at your local test database (e.g. `mongodb:
 
 ### API summary
 
-All routes require Member 1's Bearer authentication, under /api/interactions after mounting:
+The mounted patient router requires Bearer authentication. Both prescription reads take the active profile ID from the shared patient context. The server checks ownership before reading any records.
 
-| Method/path | Purpose |
+| GET endpoint | Purpose |
 | --- | --- |
-| GET /medicines/search?q=&limit= | Generic autocomplete; q length 2–100, limit 1–20, default 10 |
-| POST /resolve | `{ names: string[] }`; exact matches, suggestions or not_found |
-| POST /check | Either `{ medicineIds: string[] }` or `{ names: string[] }`; never both; at most 20 items |
-| GET /meta | DDInter source, version, citation and disclaimer |
+| `/api/interactions/summary?patientProfileId=<id>` | Dashboard and page summary over the latest 20 saved prescriptions |
+| `/api/interactions/prescriptions?patientProfileId=<id>&page=1&limit=20` | Prescription history, up to 20 per page |
+| `/api/interactions/meta` | DDInter source, version, citation and disclaimer |
 
-Medicine IDs are opaque DDInter strings, not ObjectIds. Names are limited to 100 characters after trimming. Fewer than two checkable medicines returns checked:false; unresolved names are explicit. See the full contract for response/error shapes. No saved-record or alerts-history endpoint exists.
+Manual catalog search, resolution and checking are disabled on this router. See the [API contract](docs/api-contracts.md#52-saved-prescription-http-api) and [integration results](docs/integration-report.md).
 
 ### DDInter attribution and citation
 
@@ -206,4 +205,4 @@ This is the project's citation copied from the license notes; those notes explai
 - Unknown severity is **recorded, severity not classified**: 29,813 pairs, **18.61%** of recorded pairs. It is not minor or safe.
 - Missing entries mean **no interaction found in this database**, never proof of safety. Coverage and accuracy depend on the source snapshot.
 - This is not medical advice. Consult a doctor or pharmacist and never stop a medicine without professional advice. The module does not diagnose, prescribe or modify a doctor's prescription.
-- Dependency findings, cross-browser testing gaps and pending application/records integration are listed in the final quality report. Passing unit tests does not remove those limitations.
+- Each saved prescription is checked separately. Medicines across prescriptions are never compared. A saved record does not establish current use. The [integration report](docs/integration-report.md) describes tested browsers and remaining limits.
