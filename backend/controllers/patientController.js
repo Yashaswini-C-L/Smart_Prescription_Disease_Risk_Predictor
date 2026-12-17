@@ -68,7 +68,7 @@ const reserveActiveProfileSlot = async (ownerId, session = null) => {
   let reservedUser = await User.findOneAndUpdate(
     { _id: ownerId, activePatientCount: { $lt: MAX_ACTIVE_PROFILES_PER_OWNER } },
     { $inc: { activePatientCount: 1 } },
-    { new: true, ...sessionOpts }
+    { returnDocument: 'after', ...sessionOpts }
   );
 
   if (!reservedUser) {
@@ -99,7 +99,7 @@ const reserveActiveProfileSlot = async (ownerId, session = null) => {
     reservedUser = await User.findOneAndUpdate(
       { _id: ownerId, activePatientCount: { $lt: MAX_ACTIVE_PROFILES_PER_OWNER } },
       { $inc: { activePatientCount: 1 } },
-      { new: true, ...sessionOpts }
+      { returnDocument: 'after', ...sessionOpts }
     );
   }
 
@@ -543,7 +543,7 @@ const archivePatientProfile = async (req, res) => {
       const decrementedUser = await User.findOneAndUpdate(
         { _id: ownerId, activePatientCount: { $gt: 0 } },
         { $inc: { activePatientCount: -1 } },
-        { new: true, ...sessionOpts }
+        { returnDocument: 'after', ...sessionOpts }
       );
 
       if (!decrementedUser) {
@@ -579,7 +579,7 @@ const archivePatientProfile = async (req, res) => {
           relationship: { $ne: 'self' }
         },
         { $set: { isActive: false } },
-        { new: true, ...sessionOpts }
+        { returnDocument: 'after', ...sessionOpts }
       );
 
       if (!archivedPatient) {
@@ -702,7 +702,7 @@ const restorePatientProfile = async (req, res) => {
             relationship: { $ne: 'self' }
           },
           { $set: { isActive: true } },
-          { new: true, ...sessionOpts }
+          { returnDocument: 'after', ...sessionOpts }
         );
 
         if (restoredPatient) {

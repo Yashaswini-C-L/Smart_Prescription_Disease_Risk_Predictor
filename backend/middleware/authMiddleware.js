@@ -129,7 +129,7 @@ const protect = async (req, res, next) => {
 
     next();
   } catch (dbError) {
-    console.error('[Auth Middleware Database Error]', dbError.message);
+    console.error('[Auth Middleware Database Error]', dbError.name || 'Error');
     return next(dbError);
   }
 };

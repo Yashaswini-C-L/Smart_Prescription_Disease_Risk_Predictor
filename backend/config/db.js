@@ -17,7 +17,7 @@ const connectDB = async () => {
 
   try {
     const conn = await mongoose.connect(uri.trim());
-    console.log(`[Database] MongoDB Connected: ${conn.connection.host}`);
+    console.log('[Database] MongoDB connected');
     return conn;
   } catch (error) {
     // Log a generic failure message with safe diagnostic metadata only (never raw error.message, URI, or credentials)

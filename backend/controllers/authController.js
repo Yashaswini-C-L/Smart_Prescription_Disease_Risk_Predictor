@@ -531,7 +531,7 @@ const archiveAccount = async (req, res) => {
     const archivedUser = await User.findOneAndUpdate(
       { _id: userId, isActive: { $ne: false } },
       { $set: { isActive: false }, $inc: { tokenVersion: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!archivedUser) {
@@ -604,7 +604,7 @@ const reactivateAccount = async (req, res) => {
     const reactivatedUser = await User.findOneAndUpdate(
       { _id: user._id, isActive: false },
       { $set: { isActive: true } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!reactivatedUser) {
