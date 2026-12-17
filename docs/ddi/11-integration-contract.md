@@ -23,4 +23,4 @@ The label is “Interactions found in saved prescriptions”. The note is “Bas
 
 HTTP 200 states are available, empty (no saved prescriptions), or unavailable (reference data missing or inconsistent). Unavailable returns a datasetReason, no findings, and null summary counts and computedAt. Health checks compare 1,939 medicines, 160,235 pairs and matching DDInter source/version counts. They do not replace the import verifier. Invalid parameters return 400, missing/expired authentication 401, missing/foreign/archived profiles 404, rate limiting 429 and unexpected source errors generic 500. An unsuccessful read never implies no interactions.
 
-See [dashboard handoff](12-handoff.md).
+See [dashboard handoff](../../handoff.md).

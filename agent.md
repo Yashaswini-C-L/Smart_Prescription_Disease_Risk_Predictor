@@ -1,6 +1,6 @@
 # Module 3 integration notes
 
-Use [to-do.md](to-do.md) for release tasks and [the handoff](docs/ddi/12-handoff.md) for setup, DDInter verification and test commands.
+Use [to-do.md](to-do.md) for release tasks and [the handoff](handoff.md) for setup, DDInter verification and test commands.
 
 ## Dashboard and detailed results
 

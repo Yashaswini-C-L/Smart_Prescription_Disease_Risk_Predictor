@@ -189,6 +189,7 @@ test('a real absent pair uses database-specific no-record wording', async () => 
   await choosePair(fixture.noRecord);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   expect(await screen.findByRole('heading', { name: 'No interaction found in this database' })).toBeVisible();
+  expect(screen.getByText('Coverage is limited. Consult your doctor or pharmacist.')).toBeVisible();
   expect(screen.queryByText('Description not available in the reference data')).not.toBeInTheDocument();
 });
 
@@ -298,12 +299,109 @@ test('prescription view has no catalog, isolates cards and displays all outcomes
   expect(screen.getByText(DISCLAIMER)).toBeVisible();
 });
 
+function singlePrescription(rx) {
+  const result = snapshot();
+  const checked = ['partial', 'complete'].includes(rx.status);
+  const severityTotals = { major: 0, moderate: 0, minor: 0, unknown: 0 };
+  rx.interactions.forEach(hit => { severityTotals[hit.severity]++; });
+  Object.assign(result.data, {
+    prescriptions: [rx], totalPrescriptions: 1, prescriptionsAnalyzed: Number(checked),
+    prescriptionsNotChecked: Number(!checked), prescriptionsWithInteractions: Number(rx.interactions.length > 0),
+    highestSeverity: rx.interactions[0]?.severity ?? null, severityTotals
+  });
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  return screen.findByRole('region', { name: 'Drug interaction summary' });
+}
+
+test('summary highlights the highest-severity pair even when another prescription comes first', async () => {
+  const result = snapshot();
+  const [major, unknown, ...others] = result.data.prescriptions;
+  result.data.prescriptions = [unknown, major, ...others];
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  const card = within(await screen.findByRole('region', { name: 'Drug interaction summary' }));
+  const hit = major.interactions[0];
+  expect(card.getByText('Prescription #2')).toBeVisible();
+  expect(card.getByText(`${hit.medicineA.genericName} + ${hit.medicineB.genericName}`)).toBeVisible();
+  expect(card.getByRole('status')).toHaveTextContent('Major');
+  expect(card.getByRole('status')).toHaveTextContent(/Consult your doctor or pharmacist/);
+});
+
+test('only fully checked prescriptions with no recorded interaction get the no-record heading', async () => {
+  const card = await singlePrescription(snapshot().data.prescriptions[2]);
+  expect(within(card).getByRole('heading')).toHaveTextContent('No interaction found in this database');
+  expect(within(card).getByText('Coverage is limited. Consult your doctor or pharmacist.')).toBeVisible();
+  expect(screen.getByRole('article')).toHaveTextContent('Coverage is limited. Consult your doctor or pharmacist.');
+  expect(card).not.toHaveTextContent('Medicines not checked:');
+  expect(card).not.toHaveTextContent('Check the spelling or use generic names.');
+  expect(card).not.toHaveTextContent(/\bsafe\b/i);
+});
+
+test('a major warning remains visible with one unmatched medicine counted separately', async () => {
+  const major = snapshot().data.prescriptions[0];
+  const unmatched = fixture.brand.data.items[0];
+  const card = await singlePrescription({ ...major, status: 'partial', notChecked: [unmatched] });
+
+  expect(within(card).getByRole('status')).toHaveTextContent('Major');
+  expect(within(card).getByText('Medicines not checked: 1')).toBeVisible();
+  expect(within(card).getByText('Check the spelling or use generic names.')).toBeVisible();
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^0$/);
+  expect(screen.getByRole('article')).toHaveTextContent(unmatched.input + ' — not checked');
+});
+
+test('summary adds unmatched entries across prescriptions and counts too few separately', async () => {
+  const result = snapshot();
+  const [major, unknown, , single] = result.data.prescriptions;
+  Object.assign(major, { status: 'partial', notChecked: [fixture.brand.data.items[0]] });
+  Object.assign(unknown, { status: 'partial', notChecked: [fixture.suggestions.data.items[0]] });
+  single.notChecked = [];
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  const card = await screen.findByRole('region', { name: 'Drug interaction summary' });
+  expect(within(card).getByText('Medicines not checked: 2')).toBeVisible();
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^1$/);
+  expect(within(card).queryByText('Not checked')).toBeNull();
+});
+
+test('over-limit prescriptions do not inflate the too-few count', async () => {
+  const rx = snapshot().data.prescriptions[3];
+  const card = await singlePrescription({ ...rx, status: 'review_required', medicinesInvolved: fixture.catalog.slice(0, 21), notChecked: [],
+    message: 'Review required. This prescription exceeds the limit of 20 distinct medicines.' });
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^0$/);
+  expect(card).not.toHaveTextContent('Medicines not checked:');
+});
+
+test('a partial check cannot clear the entire prescription', async () => {
+  const rx = snapshot().data.prescriptions[2];
+  const card = await singlePrescription({ ...rx, status: 'partial', notChecked: [fixture.suggestions.data.items[0]] });
+  expect(within(card).getByRole('heading')).toHaveTextContent('Interaction check incomplete');
+  expect(screen.getByRole('article')).toHaveTextContent('No interaction found in this database for the medicines checked');
+  expect(screen.queryByText(rx.message)).toBeNull();
+});
+
+test('a saved prescription without medicine names explains why the file alone cannot be checked', async () => {
+  const rx = snapshot().data.prescriptions[3];
+  const card = await singlePrescription({ ...rx, medicinesInvolved: [], notChecked: [] });
+  expect(card).toHaveTextContent('Interaction check incomplete');
+  expect(screen.getByRole('article')).toHaveTextContent('Names are not read from the file.');
+  expect(screen.queryByText(/No interaction found/i)).toBeNull();
+});
+
+test('an unknown-only finding remains a recorded interaction', async () => {
+  const card = await singlePrescription(snapshot().data.prescriptions[1]);
+  expect(within(card).getByRole('status')).toHaveTextContent('Unknown');
+  expect(card).toHaveTextContent('Recorded, severity not classified.');
+  expect(screen.queryByText(/No interaction found/i)).toBeNull();
+});
+
 test('dashboard card shows counts without medicine cards and hides self data on a family profile', async () => {
   interactionService.summary.mockResolvedValue(snapshot());
   const view = render(<InteractionSummaryCard />);
   expect(await screen.findByText('With interactions')).toBeVisible();
   expect(screen.getByText('2')).toBeVisible();
   expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByText(/Warfarin/i)).toBeNull();
   usePatient.mockReturnValue({ selectedPatient: { _id: 'family', relationship: 'parent' } });
   interactionService.summary.mockResolvedValueOnce({ data: { prescriptions: [] } });
   view.rerender(<InteractionSummaryCard />);

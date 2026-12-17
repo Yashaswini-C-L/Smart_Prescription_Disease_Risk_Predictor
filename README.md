@@ -165,9 +165,9 @@ Automated DDI database tests require a local MongoDB instance and **must never t
 
 The DDI module resolves generic medicine names and compares up to 20 confirmed medicines (190 unique pairs) against the approved DDInter snapshot. It returns known recorded severity, explicit unresolved inputs and database-specific absent-record wording. Checks are stateless; no patient interaction history is stored. Brand names and fuzzy suggestions are never silently converted or accepted.
 
-Start with the [single team handoff](docs/ddi/12-handoff.md), [API contract](docs/ddi/09-api.md), [frontend guide](docs/ddi/10-frontend.md) and [final quality report](docs/ddi/13-quality-report.md). The router/page are tested in the local harness; Member 1 must mount them in the shared application. Member 2's medical records are user-scoped (not yet family-profile-scoped), so saved-medicine/dashboard DDI integration remains [contract only](docs/ddi/11-integration-contract.md).
+See the [Module 3 handoff](handoff.md) for setup, release checks and test results. The [dashboard summary](handoff.md#dashboard-integration) and [interaction page](docs/ddi/10-frontend.md) use the [protected API](docs/ddi/09-api.md) to analyze [saved prescriptions for the selected profile](docs/ddi/11-integration-contract.md).
 
-The [Task 9 close-out](docs/ddi/14-closeout.md) contains the test synchronization fix, repeated-suite measurements, production-only dependency audit, branch-history secret review and browser coverage limits. NFR-02 and NFR-07 remain Partly; this module is not being declared deployment-ready by passing tests alone.
+The [Task 9 close-out](docs/ddi/14-closeout.md) contains the test synchronization fix, repeated-suite measurements, production-only dependency audit, branch-history secret review and browser coverage limits. See [current Module 3 SRS status](to-do.md#srs-status-module-3-only) for later evidence.
 
 ### Setup and dataset
 
