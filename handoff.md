@@ -35,7 +35,11 @@ The card uses the authenticated client to request `GET /api/interactions/summary
 
 ### Local dashboard verification
 
-The production build compiled and all 103 frontend tests passed across 14 suites. The dashboard regression tests cover the selected profile, missing profile and empty state. The account reactivation test checks its own status banner while the card announces its loading state independently.
+The production build compiled and all 108 frontend tests passed across 14 suites. The Drug Interaction page highlights the highest-severity pair with its prescription number. Enter generic names in Medicine Details during upload. Attached files are not scanned for names. See the [result states](docs/ddi/10-frontend.md#results-after-saving-a-prescription).
+
+Chromium exercised the upload form with five temporary prescriptions covering a major pair, an unknown-severity pair, a pair without a record, one medicine and no names. Chromium and Firefox displayed the resulting cards at 360, 768 and 1280 px without horizontal overflow. No fixture names appeared in local storage. The temporary records, profile and account were removed.
+
+Earlier dashboard checks follow. The dashboard regression tests cover the selected profile, missing profile and empty state. The account reactivation test checks its own status banner while the card announces its loading state independently.
 
 Chromium 149 and Firefox 151 each passed at 360, 768 and 1280 px using the production build, Express and local MongoDB. The temporary records used a major pair from the local DDInter catalog.
 

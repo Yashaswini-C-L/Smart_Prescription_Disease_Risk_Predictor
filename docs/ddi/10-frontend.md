@@ -4,6 +4,16 @@ Member 1 routes /interactions inside the protected application layout. The produ
 
 DrugInteractions.jsx displays the summary and PrescriptionCard components. InteractionSummaryCard reads the selected profile ID. If there is no selected profile, the patient is directed to Family Management. Changing profiles remounts the results, clears the page and aborts in-flight reads. The page uses summary.prescriptions for page one. Older and Newer use GET /prescriptions with page and limit for subsequent pages. Recent summary totals remain labeled while older cards are shown. Results stay in React memory. The shared 401 interceptor handles session expiry.
 
+## Results after saving a prescription
+
+When the selected patient opens Drug Interaction Check, the summary highlights one pair at the highest recorded severity in the latest 20 prescriptions. Ties use the first matching prescription in newest-first order. The prescription number points to the corresponding card. Each prescription lists all its recorded pairs before the medicine list. Older pages keep the recent summary. The dashboard omits medicine names.
+
+- If all prescriptions in the summary were fully checked without a recorded pair, the heading reads “No interaction found in this database”.
+- If there were no findings and any check was incomplete, the heading reads “Interaction check incomplete”. A partial result applies only to the medicines checked. An unknown severity still counts as an interaction.
+- Enter generic medicine names under Medicine Details in the upload form. An attachment alone supplies no names for checking. The page explains this for prescriptions without entries.
+
+## Patient controls
+
 The manual components are retained behind SHOW_MANUAL_CHECK = false. The default patient router does not expose a medicine catalog. GET /meta supplies attribution. The unavailable reference state, a request failure and an empty profile have distinct messages.
 
 Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
@@ -21,7 +31,7 @@ The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileI
 | Chromium 149 | Pass | Pass | Pass |
 | Firefox 151 | Pass | Pass | Pass |
 
-Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. The dashboard tile remains pending.
+Every case displayed the within-prescription major warning, switched to two separate “Not enough medicines to compare.” cards without a hit, and redirected to login with a 401 after a signed expired test token was supplied. No horizontal overflow or fixture medicine names in local storage were detected. All three browser records, both profiles and the account were removed. History pagination beyond the first window was tested via HTTP and React tests. See the [handoff](../../handoff.md#dashboard-integration) for the subsequent dashboard integration.
 
 <details>
 <summary>Archived Task 7 manual checker and original testing evidence</summary>
