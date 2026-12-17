@@ -27,6 +27,23 @@ Member 1’s authentication middleware identifies the account. The profile middl
 
 Results are computed on request. Keep the empty profile, unavailable catalog and failed request states distinct. Never display missing data as zero interactions. Manual medicine browsing remains disabled.
 
+## Fresh local import and workflow verification
+
+On 17 December 2026, the integration check used the eight existing DDInter 2.0 CSVs in `data/raw/ddinter/` and a new, empty database named `ddi_integration_20261217_a7_test` on loopback port 27183. Both `MONGODB_URI` and `TEST_MONGODB_URI` pointed to this local database for the checks. The shared import into `SmartPrescriptionDB` remains pending coordination with its owner.
+
+From `backend/`, the dry run (`npm.cmd run ddi:import -- '--dry-run'`) read 222,383 rows and found 62,148 duplicates. The subsequent `npm run ddi:import` inserted 1,939 medicines and 160,235 interaction pairs in 56.209 seconds. The snapshot SHA-256 was `be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a`.
+
+| Local verification | Observed |
+| --- | --- |
+| Severity counts | 26,914 major, 96,675 moderate, 6,833 minor, 29,813 unknown |
+| `npm run ddi:verify` | Zero missing or mismatched medicines or pairs, duplicate or reversed pairs, self pairs, dangling references or provenance mismatches. All three index checks and all five random CSV spot checks passed in 6.373 seconds. |
+| `node --test tests/ddi/*.test.js` | 45 passed, 0 failed, 0 skipped. Includes five CSV examples per severity, unresolved names and all pair combinations for 2, 3, 10 and 20 medicines. |
+| `npm test` | 171 passed, 0 failed, 0 skipped across the full backend suite, including the DDI tests. |
+
+The production frontend and Express backend used the verified local catalog. A disposable account saved five prescriptions through Member 2’s upload form. A matched pair absent from DDInter displayed “No interaction found in this database”. Prescriptions with zero or one medicine showed an incomplete check. A recorded unknown pair displayed “Recorded, severity not classified.” A three-entry prescription containing warfarin, acetylsalicylic acid and Panadol displayed the red Major card for the two matched medicines and “Medicines not checked: 1” for the unmatched entry.
+
+Chromium 149 and Firefox 151 displayed all five saved results at 360, 768 and 1280 px. The dashboard summary omitted medicine names. The browser checks found no horizontal overflow or test medicine names in local storage. The five records, profile and account were removed after testing. The verified reference catalog remains available in the dedicated test database.
+
 ## Dashboard integration
 
 `frontend/src/pages/Dashboard.jsx` renders one `<InteractionSummaryCard />` beneath the three remaining statistics. The old “Active Interactions” tile was removed. The dashboard controller still returns a fixed zero in `stats.drugInteractionsDetected`. The UI ignores this field.

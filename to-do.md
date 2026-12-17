@@ -2,6 +2,8 @@
 
 ## Implemented
 
+- [x] Imported the pinned eight-file DDInter snapshot into a fresh local test database and verified all reference counts and indexes. All 45 DDI tests passed. The full backend suite passed 171/171. [Import and workflow results](handoff.md#fresh-local-import-and-workflow-verification)
+
 - [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
 - [x] Read saved prescriptions through GET /api/interactions/prescriptions and GET /api/interactions/summary with patientProfileId. Full history uses pages of up to 20. Summary covers the latest 20 and states the total.
 - [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Task 11 backend tests passed 171/171.
