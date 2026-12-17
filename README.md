@@ -199,7 +199,7 @@ This is the project's citation copied from the license notes; those notes explai
 
 ### Honest limitations
 
-- Generic catalog names only; no brand names or synonyms. Salts, combinations and formulations are not split/merged by guessing.
+- Generic catalog names and [four verified alternatives](docs/ddi/06-name-standardization.md#verified-common-names) are supported. The card shows which name was checked. Brands such as Panadol remain unsupported. The resolver does not infer salts, combinations or formulations.
 - Severity-only data; no descriptions, mechanisms or individualized recommendations. The UI explicitly says descriptions are unavailable.
 - Pairwise only: no multi-drug, dose, allergy, disease, pregnancy or patient-specific clinical assessment.
 - Unknown severity is **recorded, severity not classified**: 29,813 pairs, **18.61%** of recorded pairs. It is not minor or safe.

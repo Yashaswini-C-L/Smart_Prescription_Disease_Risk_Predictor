@@ -127,7 +127,7 @@ The wrapper calls the existing `resolveMany(inputs)` unchanged. Only items with 
 
 `unresolvedItems` retains complete resolution results and their original indices in input order. It is empty for all-matched input. A `not_found` item needs correction or a generic name, rather than confirmation of a nonexistent suggestion. A partial result says nothing about excluded medicines or their possible interactions. Even if its matched subset has no recorded interactions, the whole input must not be presented as fully checked.
 
-The unchanged normalization/dose stripping and score thresholds are documented in [name standardization](06-name-standardization.md). Stripped tokens remain visible in `resolution.items[].stripped`. The wrapper adds no similarity logic, synonyms, brand map or dose reasoning.
+The unchanged normalization/dose stripping and score thresholds are documented in [name standardization](06-name-standardization.md). Stripped tokens remain visible in `resolution.items[].stripped`. The wrapper delegates exact common-name matches to the shared resolver. It adds no brand mapping or dosage reasoning.
 
 Source identities remain intact: the tested real names Calcitriol, Calcitriol (topical), Salicylic acid (sodium), and Human botulinum neurotoxin A/B immune globulin remain four medicines. Parentheses, salt qualifiers, slashes and names resembling combinations are not split or merged. An exact unqualified source name remains its own match. Incomplete names can produce suggestions under the existing resolver; these require user confirmation. No hydrochloride-only omission example exists in the inspected snapshot, so that specific real-data case remains untested.
 
@@ -251,12 +251,12 @@ The final 20-medicine timing was **7.984 ms** for the entire ID service call (me
 
 | Requested literal names | Observation from this snapshot |
 | --- | --- |
-| Warfarin / Aspirin | Aspirin is absent as a literal catalog name; no ID pair check can be made for that literal input. |
+| Warfarin / Aspirin | Aspirin is absent from literal catalog searches. The resolver now maps it to Acetylsalicylic acid before checking the pair. |
 | Warfarin / Acetylsalicylic acid | DDInter1951 / DDInter20: recorded, major. |
 | Metformin / Cimetidine | DDInter1164 / DDInter380: recorded, moderate. |
 | Simvastatin / Clarithromycin | DDInter1675 / DDInter393: recorded, major. |
 
-The second row is a separately queried literal catalog pair; no Aspirin-to-Acetylsalicylic-acid alias or equivalence rule was added. Observations are database results only; no expectations were changed to fit clinical knowledge.
+These historic direct catalog queries bypassed the resolver. The Task 12 regression test confirms that both spellings now produce the same interaction through prescription analysis. Observations are database results only; no expectations were changed to fit clinical knowledge.
 
 ### Actual test-output excerpts
 
@@ -305,6 +305,12 @@ The snapshot has severity-only reference records, with no descriptions, brands o
 The checker assumes the verified snapshot is immutable while serving a request; the sentinel cannot detect arbitrary missing records or concurrent reference-data changes. A future approved dataset replacement must update the pinned version and rerun import verification. Current tests sample twenty severity records and exercise service behavior; they do not constitute clinical validation.
 
 No blocking decision is needed for this implementation. The 20-distinct-medicine limit and partial-check contract are documented for review before API work. Commits remain local; nothing was pushed. Task 6 has not started.
+
+## Verified names in saved prescriptions
+
+See the [approved names and maintenance steps](06-name-standardization.md#verified-common-names). A synonym adds `matchedVia: "synonym"` and `alias` (the trimmed saved input) to the corresponding `medicinesInvolved[]` entry in history and summary responses. The canonical `id` and `genericName` stay unchanged. For example, the card shows “Aspirin (checked as Acetylsalicylic acid)”. Pair objects still use the two catalog names.
+
+Alias and canonical entries share one ID within a prescription. The first alias in sorted input order supplies the note, including when fewer than two IDs remain. Two prescriptions with one ID each are never combined. No brand translation or suggestion is accepted. Unknown severity remains a separate recorded category.
 
 ## Task 10A — independent prescriptions
 

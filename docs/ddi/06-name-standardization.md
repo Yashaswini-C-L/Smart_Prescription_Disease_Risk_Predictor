@@ -12,6 +12,26 @@ Resolution first checks the complete normalized name. Only if it is absent does 
 
 An exact normalized result is matched only when unique. Multiple exact results are suggestions. Fuzzy candidates always require confirmation. A brand that happens to resemble a generic spelling cannot be reliably identified as a brand using this dataset alone. Panadol returns not_found in the tests. There is no brand dictionary, inferred mapping or clinical equivalence rule.
 
+## Verified common names
+
+[The reviewed list](../../backend/services/ddi/synonyms.json) is separate from the imported DDInter data. Each target was present exactly once in the local catalog. The links below identify the NLM MeSH records used to check the two names for each substance.
+
+| Alias | DDInter generic name | Official record |
+| --- | --- | --- |
+| Aspirin | Acetylsalicylic acid | [NLM MeSH D001241](https://meshb.nlm.nih.gov/record/ui?ui=D001241) |
+| Paracetamol | Acetaminophen | [NLM MeSH D000082](https://meshb.nlm.nih.gov/record/ui?ui=D000082) |
+| Adrenaline | Epinephrine | [NLM MeSH D004837](https://meshb.nlm.nih.gov/record/ui?ui=D004837) |
+| Albuterol | Salbutamol | [NLM MeSH D000420](https://meshb.nlm.nih.gov/record/ui?ui=D000420) |
+
+The catalog takes priority. After the existing normalization and dose/form handling, the resolver tries an exact alias only when no catalog entry matches the query. A unique catalog target yields `status: "matched"` and `matchedVia: "synonym"`. Missing or ambiguous targets cannot produce an alias match. Aliases do not chain or participate in fuzzy matching or autocomplete. Spelling suggestions never enter an automatic check.
+
+### Adding an entry
+
+1. Verify the two generic names identify exactly the same substance on an official source. Review the specific terms individually. MeSH also lists brands and salts, so inclusion in a record alone is insufficient. Exclude brands such as Panadol, salts, combination products, related drugs and class names.
+2. Confirm the canonical spelling occurs exactly once in the local medicines collection. Ensure the normalized alias is absent from the catalog and distinct from all other aliases.
+3. Add one `{ alias, canonical, sourceUrl }` object to the JSON file with the direct evidence URL. Run the backend suite with the approved local catalog. The list test in `backend/tests/ddi/standardization.test.js` verifies every target and its resolved ID.
+4. Restart the backend to reload the list and cached catalog. No import or database edit is needed.
+
 ## Similarity and ambiguity
 
 Use Levenshtein edit distance with score = 1 - distance / max(input length, candidate length). Scores are unrounded numbers in [0,1]. Fuzzy search requires at least four characters, distance at most two and score at least 0.8. These conservative thresholds limit unrelated candidates and avoid broad matching on short abbreviations. They are engineering choices, not clinically validated thresholds.
@@ -35,7 +55,7 @@ type Base = {
   stripped: string[];
 };
 type Result =
-  | (Base & { status: "matched"; medicine: Medicine })
+  | (Base & { status: "matched"; medicine: Medicine; matchedVia?: "synonym" })
   | (Base & {
       status: "suggestions";
       candidates: {
@@ -66,7 +86,9 @@ Non-string input raises TypeError. Resolution and autocomplete reject normalized
 
 The named service functions lazily cache the list for resolution, and autocomplete queries MongoDB. Restart the process after a future medicine import. The factory createStandardizer supports a supplied list for memory-only tests. It refuses a list whose stored search fields differ from shared normalization.
 
-## Reproduction and results
+## Original standardization measurements
+
+The results below predate the four verified synonyms. See [Task 12 verification](../../handoff.md#task-12-verification) for the current suite.
 
 Run from the repository root with the local environment variable. No credentials are stored. Since Task 5, DDI tests require `TEST_MONGODB_URI` and refuse non-local/non-test targets; the historical output below predates that connection-helper change. The import verifier retains its existing `MONGODB_URI` convention.
 
@@ -143,9 +165,9 @@ Elapsed seconds: 3.934
 
 ## Limitations and future sources
 
-No synonyms or brand coverage is provided. Unknown branded inputs cannot universally be distinguished from misspelled generics without a trustworthy brand vocabulary. Fuzzy suggestions are spelling candidates only. They do not establish ingredient equivalence. Dose parsing deliberately covers only recognizable suffixes, and the threshold misses some transpositions.
+Only the reviewed generic synonyms above are supported. Brands remain unsupported. Unknown branded inputs cannot universally be distinguished from misspelled generics without a trustworthy brand vocabulary. Fuzzy suggestions are spelling candidates only. They do not establish ingredient equivalence. Dose parsing deliberately covers only recognizable suffixes, and the threshold misses some transpositions.
 
-[NLM RxNorm](https://www.nlm.nih.gov/research/umls/rxnorm/overview.html) is a legitimate future source for normalized clinical drug names and branded/generic relationships. Check access terms, source-specific restrictions, identifier mappings and geographic coverage before adding it. No external naming data was downloaded or implemented.
+[NLM RxNorm](https://www.nlm.nih.gov/research/umls/rxnorm/overview.html) is a legitimate future source for normalized clinical drug names and branded/generic relationships. Check access terms, source-specific restrictions, identifier mappings and geographic coverage before adding it. RxNorm is not used by this resolver.
 
 No decision is required to use the current service for generic-name confirmation. Broader brand recognition and additional stripping patterns would require a later scoped change.
 

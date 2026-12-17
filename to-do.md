@@ -2,6 +2,9 @@
 
 ## Implemented
 
+- [x] [Task 12 verification](handoff.md#task-12-verification) passed 175 backend and 112 frontend tests, both builds and six browser/width combinations.
+- [x] Task 12 added exact aliases for Aspirin, Paracetamol, Adrenaline and Albuterol. Show the checked name, deduplicate by ID and keep fuzzy candidates unchecked. See [maintenance and verification](docs/ddi/06-name-standardization.md#adding-an-entry).
+
 - [x] Imported the pinned eight-file DDInter snapshot into a fresh local test database and verified all reference counts and indexes. All 45 DDI tests passed. The full backend suite passed 171/171. [Import and workflow results](handoff.md#fresh-local-import-and-workflow-verification)
 
 - [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
@@ -51,7 +54,7 @@ Password hashing and document storage are not part of Module 3.
 
 ## Known limitations (state these in reports)
 
-- Generic medicine names only. The dataset has no brand names or synonyms.
+- Generic catalog names plus the [reviewed common names](docs/ddi/06-name-standardization.md#verified-common-names) only. Brand names remain unsupported.
 - Severity only. The DDInter files contain no interaction descriptions.
 - Pairwise checking only. It does not detect effects of three or more drugs together.
 - About 18.6% of pairs have unknown severity. They are shown as "recorded, severity not classified," not as minor or safe.

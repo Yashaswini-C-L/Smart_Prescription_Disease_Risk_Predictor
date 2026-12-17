@@ -11,7 +11,7 @@ The dashboard and the protected `/interactions` page are integrated. Both read t
 ## What the results mean
 
 - Each saved prescription is checked independently. The same pair in two prescriptions counts twice. **Interactions across different prescriptions are not detected.** A saved prescription does not establish current use.
-- The checker uses exact standardized generic names. It leaves ambiguous and unrecognized entries unchecked. Brand matching and automatic acceptance of suggestions are disabled.
+- The checker accepts exact standardized catalog names and the four verified generic alternatives below. It leaves ambiguous and unrecognized entries unchecked. Brand matching and automatic acceptance of suggestions are disabled.
 - A prescription with fewer than two matched medicines is unchecked. A pair with no record means “No interaction found in this database”. An unknown severity means “Recorded, severity not classified.” DDInter supplies severity only, without descriptions.
 - Results are limited by DDInter coverage and are not medical advice. Consult a doctor or pharmacist before changing any medicine.
 
@@ -43,6 +43,20 @@ From `backend/`, the dry run (`npm.cmd run ddi:import -- '--dry-run'`) read 222,
 The production frontend and Express backend used the verified local catalog. A disposable account saved five prescriptions through Member 2’s upload form. A matched pair absent from DDInter displayed “No interaction found in this database”. Prescriptions with zero or one medicine showed an incomplete check. A recorded unknown pair displayed “Recorded, severity not classified.” A three-entry prescription containing warfarin, acetylsalicylic acid and Panadol displayed the red Major card for the two matched medicines and “Medicines not checked: 1” for the unmatched entry.
 
 Chromium 149 and Firefox 151 displayed all five saved results at 360, 768 and 1280 px. The dashboard summary omitted medicine names. The browser checks found no horizontal overflow or test medicine names in local storage. The five records, profile and account were removed after testing. The verified reference catalog remains available in the dedicated test database.
+
+## Task 12 common names
+
+Aspirin resolves to Acetylsalicylic acid, Paracetamol to Acetaminophen, Adrenaline to Epinephrine and Albuterol to Salbutamol. See the [official sources and procedure for adding a name](docs/ddi/06-name-standardization.md#verified-common-names). Edit only [synonyms.json](backend/services/ddi/synonyms.json) for additions, verify the target against the catalog, run the list tests and restart the backend. No catalog migration or package installation is required.
+
+The [prescription response](docs/ddi/08-interaction-checking.md#verified-names-in-saved-prescriptions) preserves the alias for display. The alias and canonical name count once per prescription. No brand, salt, combination or class mapping was added. Panadol remains unchecked. Fuzzy results require confirmation and are excluded from saved-prescription checks. This supersedes the pre-Task 12 aspirin observation in the [integration report](docs/integration-report.md).
+
+### Task 12 verification
+
+- Only local `smart_integration_dev` was used. All 175 backend tests passed across 24 suites (19.076 s). This includes every alias target, duplicate spellings, the same interaction for both aspirin spellings, independent prescriptions, brand exclusion and fuzzy suggestions.
+- Frontend tests passed 112/112 across 14 suites (31.806 s) after correcting a duplicate render in the new test. Both `npm run build` and `npm run build:ddi` passed. Vite repeated two lucide-react directive warnings.
+- Chromium 149.0.7827.55 and Firefox 151.0 passed at 360, 768 and 1280 px. Each width used fresh form submissions for warfarin with aspirin and warfarin with Panadol. The first showed the red Major highlight and “aspirin (checked as Acetylsalicylic acid)”. The second showed Panadol as not checked and too few medicines to compare. No horizontal overflow was measured on the checked results.
+- On each browser's profile the dashboard progressed from 1 to 2 to 3 for each metric (analyzed, with interactions, too few) as each pair of records was added. No dashboard or legacy API edit was needed.
+- Removed 12 temporary records, two profiles and two users. Final counts were zero for those collections, with 1,939 medicines and 160,235 pairs remaining.
 
 ## Dashboard integration
 
