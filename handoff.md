@@ -8,6 +8,10 @@ The dashboard and the protected `/interactions` page are integrated. Both read t
 
 [Release checklist](to-do.md) · [Maintenance notes](agent.md) · [API contract](docs/ddi/09-api.md) · [Frontend guide](docs/ddi/10-frontend.md) · [Prescription source](docs/ddi/11-integration-contract.md)
 
+## Deployment verification for Members 1–3
+
+On 18 December 2026 the [deployment checks](docs/deployment.md) passed locally on code commit `4a43b87`. The suite passed 178 backend and 112 frontend tests. Full and production-only npm audits reported zero findings in each directory. The upgraded app passed both builds and browser checks against local MongoDB. The shared-database run below predates these dependency changes.
+
 ## Latest integration check
 
 On 18 December 2026 the local production React build and Express backend ran against the shared `SmartPrescriptionDB` on `SMART-RISKMERGED` (application commit `6702c84`). This check did not cover a deployed server.
@@ -112,7 +116,8 @@ Run `npm ci` in both `backend/` and `frontend/`. Configure the environment below
 | JWT_SECRET | Existing Member 1 auth; privately supplied random secret, at least 32 characters, not a known placeholder |
 | JWT_EXPIRES_IN | Existing token expiry; default 7d; use short duration only for local expiry tests |
 | PORT | Existing backend port, default 5000 |
-| CLIENT_URL | Existing permitted frontend CORS origin, default http://localhost:3000; configure deployment origin |
+| CLIENT_URL | Development default http://localhost:3000. The production launcher requires the exact HTTPS origin with no trailing slash. |
+| HOST, TRUSTED_PROXY | Optional production bind host and explicitly trusted proxy addresses. See the runbook. |
 | NODE_ENV | Existing runtime mode; local harness rejects production |
 | REACT_APP_API_URL | Existing frontend API base including /api; never include credentials in this public build setting |
 | TEST_MONGODB_URI | Tests only: loopback populated _dev/_test database, no query options |
@@ -206,12 +211,12 @@ npm run build:ddi
 ## Release checks
 
 - Coordinate credential rotation with the database owner, update private configurations and verify connectivity after rotation.
-- Run `npm audit --omit=dev` and `npm audit` separately in both application directories. [Task 9 close-out](docs/ddi/14-closeout.md) records the historical findings. Review critical and high findings with the team before deployment and test major upgrades separately.
+- Repeat `npm audit --omit=dev` and `npm audit` in both directories for every release. The [deployment report](docs/deployment.md) supersedes the historical Task 9 dependency findings.
 - Repeat the profile-switch test on the deployed build using designated test accounts. Check unavailable-catalog handling in an isolated test environment. Safari and assistive-technology checks remain open.
 - Keep the [DDInter attribution](docs/ddi/02-license-notes.md) in the application and report. Keep raw CSV files, import logs, credentials and patient documents out of Git.
 
 ## Optional preview cleanup
 
-The integrated application does not need `frontend/ddi-preview.html`, `frontend/src/ddi-preview.jsx` or `frontend/vite.config.mjs`. If the team retires the preview, remove those files together with the preview scripts and Vite dependency entries. Keep the DDI page, components, services and tests.
+If retiring the preview, remove only `frontend/ddi-preview.html`, `frontend/src/ddi-preview.jsx`, the preview scripts and preview-specific configuration. Keep Vite, `frontend/vite.config.mjs`, `frontend/index.html` and the integrated DDI code.
 
 The harness in `backend/dev/` is for local development only. Never deploy its fixture or token scripts. Use the shared Express application for normal operation.

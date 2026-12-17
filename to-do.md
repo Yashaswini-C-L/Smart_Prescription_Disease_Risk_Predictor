@@ -27,7 +27,8 @@ The dashboard and interaction page use the same profile-scoped summary for the l
 ## Remaining release checks
 
 - [ ] Coordinate database credential rotation with the owner. Update private configurations and confirm connectivity afterward.
-- [ ] Review the dependency audit findings with the team before deployment.
+- [x] Resolve dependency findings and rerun full and production-only audits for both apps. All four checks returned zero findings. See [deployment checks](docs/deployment.md).
+- [ ] Configure the HTTPS host and verify the release against the target environment with a designated test account.
 - [ ] On the deployed build, repeat the profile-switch check using designated accounts. Safari and assistive-technology checks remain open.
 
 ## Local setup and coordination

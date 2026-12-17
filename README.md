@@ -4,6 +4,17 @@ An AI-driven healthcare web application designed to help patients organize digit
 
 ---
 
+## Deploy Members 1–3
+
+See the [deployment runbook and verified results](docs/deployment.md). Use Node.js 22.13+ and npm. The production command serves the React build and Express API from one origin. It requires a configured database, a private signing key and an HTTPS origin. Member 4’s ML service is outside this release.
+
+```sh
+npm --prefix backend ci --omit=dev
+npm --prefix frontend ci --include=dev
+npm --prefix frontend run build
+npm --prefix backend run start:production
+```
+
 ## 🏗️ Repository Architecture
 
 This repository is organized to enable 4 members to collaborate cleanly on their dedicated branches without collisions:
@@ -91,7 +102,7 @@ The application uses a clinical, minimal aesthetic avoiding excessive animations
    - `CLIENT_URL`: Allowed frontend origin (default `http://localhost:3000`).
 3. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
 4. Start the backend server:
    ```bash
@@ -122,15 +133,15 @@ Automated DDI database tests require a local MongoDB instance and **must never t
    ```
 2. Install dependencies:
    ```bash
-   npm install
+   npm ci
    ```
-3. The API defaults to the local backend on port 5000. For a different base URL, set `REACT_APP_API_URL` including `/api` before starting or building (see `frontend/.env.example`). Start the React development server:
+3. Development uses the backend on port 5000. Production builds use same-origin `/api` by default. For a different base URL, set `REACT_APP_API_URL` including `/api` before starting or building (see `frontend/.env.example`). Start the React development server:
    ```bash
    npm start
    ```
-   *The frontend will launch in your browser at `http://localhost:3000`*
+   *Open `http://localhost:3000` in your browser.*
 
-### 3. Machine Learning Service (FastAPI & Python)
+### 3. Machine Learning Service (FastAPI & Python, separate from Members 1–3)
 1. Navigate to the ml-service directory:
    ```bash
    cd ml-service

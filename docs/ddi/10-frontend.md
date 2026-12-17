@@ -68,7 +68,7 @@ The disclaimer stays visible in a sticky panel, including before metadata loads.
 
 ## Temporary preview and local harness
 
-Temporary frontend scaffold files are exactly `frontend/ddi-preview.html`, `frontend/src/ddi-preview.jsx` and `frontend/vite.config.mjs`. The additional `dev:ddi` and `build:ddi` package scripts and Vite dependency can be removed when Member 1 integrates the page. The copied application baseline is not a replacement scaffold to discard blindly.
+Only `frontend/ddi-preview.html`, `frontend/src/ddi-preview.jsx`, the preview scripts and preview-specific options are temporary. The integrated frontend now uses Vite and `frontend/vite.config.mjs` for development and deployment. See the [release instructions](../deployment.md).
 
 **Vite ^8.4.3 is the only added direct package.** React, Tailwind, Axios, icons, Jest and Testing Library reuse existing dependencies. Vite handles JSX in Member 1's .js files without changing them. The preview proxies /api to loopback port 5001 and supplies the existing client's API URL at build time. Its proxy error logger omits URLs so medicine query strings are not printed. No new component-test package was needed.
 

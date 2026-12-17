@@ -2,6 +2,10 @@
 
 Use [to-do.md](to-do.md) for release tasks and [the handoff](handoff.md) for setup, DDInter verification and test commands.
 
+## Deployment
+
+Use the [Members 1–3 runbook](docs/deployment.md). The main frontend and optional preview both require Vite. Run tests against a populated loopback database. The latest release checks used local MongoDB only.
+
 ## Shared database and authentication
 
 Verified on 18 December 2026 from `SMART-RISKMERGED` at `6702c84`. The app ran locally against the shared `SmartPrescriptionDB`.
