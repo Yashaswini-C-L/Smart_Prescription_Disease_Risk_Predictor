@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CircleHelp, Info } from 'lucide-react';
 import { usePatient } from '../../services/PatientContext';
 import { useAuth } from '../../services/AuthContext';
 import { interactionService, interactionError, isCancelled } from '../../services/interactionService';
@@ -16,6 +17,42 @@ export default function InteractionSummaryCard({ showPrescriptions = false }) {
   // Remount on account/profile changes so the previous result cannot flash on screen.
   return <SavedResults key={[user?._id || user?.id, selectedPatient?._id].join('/')}
     profileId={selectedPatient._id} showPrescriptions={showPrescriptions} />;
+}
+
+function CheckOutcome({ summary, showPrescriptions }) {
+  const { prescriptions, highestSeverity, prescriptionsWithInteractions } = summary;
+  if (prescriptionsWithInteractions === 0) {
+    const complete = prescriptions.every(rx => rx.status === 'complete');
+    const Icon = complete ? Info : CircleHelp;
+    let detail = 'No medicine pairs could be compared. Review the individual prescriptions for details.';
+    if (complete) {
+      detail = 'This result covers only the medicine pairs checked within each prescription. DDInter coverage is limited.';
+    } else if (summary.prescriptionsAnalyzed > 0) {
+      detail = 'No interaction was found among the pairs checked. Some medicines or prescriptions could not be checked.';
+    }
+    return <div className="ddi-outcome" role="status">
+      <Icon size={22} aria-hidden="true" />
+      <div>
+        <h2>{complete ? 'No interaction found in this database' : 'Interaction check incomplete'}</h2>
+        <p>{detail}</p>
+      </div>
+    </div>;
+  }
+
+  // The summary covers the latest window even when the user pages through older records.
+  const index = prescriptions.findIndex(rx => rx.interactions.some(hit => hit.severity === highestSeverity));
+  const pair = prescriptions[index]?.interactions.find(hit => hit.severity === highestSeverity);
+  return <div role="status" className="ddi-findings">
+    <header>
+      <h2>Interactions found in saved prescriptions</h2>
+      {highestSeverity && <span className="ddi-highest">Highest severity <SeverityBadge severity={highestSeverity} /></span>}
+    </header>
+    {showPrescriptions && pair && <div className={`ddi-featured-pair ddi-badge-${pair.severity}`}>
+      <span>Prescription #{index + 1}</span>
+      <strong>{pair.medicineA.genericName} + {pair.medicineB.genericName}</strong>
+      <p>Consult your doctor or pharmacist before taking these medicines together.</p>
+    </div>}
+  </div>;
 }
 
 function SavedResults({ profileId, showPrescriptions }) {
@@ -42,7 +79,7 @@ function SavedResults({ profileId, showPrescriptions }) {
   if (!response) return <p className="ddi-card" role="status">Checking saved prescriptions…</p>;
 
   const summary = response.data;
-  const { prescriptions, severityTotals, highestSeverity } = summary;
+  const { prescriptions, severityTotals } = summary;
   if (summary.analysisStatus === 'unavailable') {
     return <p className="ddi-card" role="alert">Interaction reference data is unavailable.</p>;
   }
@@ -50,9 +87,8 @@ function SavedResults({ profileId, showPrescriptions }) {
   return <div className="ddi-rx-stack">
     {response.demoLabel && <strong className="ddi-demo">{response.demoLabel}</strong>}
     <section className="ddi-card ddi-rx" aria-label="Drug interaction summary">
-      <header><h2>Interactions found in saved prescriptions</h2>
-        {highestSeverity && <span className="ddi-highest">Highest severity <SeverityBadge severity={highestSeverity} /></span>}
-      </header>
+      {summary.truncated && <span className="ddi-eyebrow">Latest {summary.boundedToLatest} prescriptions</span>}
+      <CheckOutcome summary={summary} showPrescriptions={showPrescriptions} />
       <p>Based on saved prescriptions. This does not confirm that you are currently taking these medicines.</p>
       <p>Analyzed {summary.prescriptionsAnalyzed} of {summary.totalPrescriptions} saved prescriptions.
         {summary.truncated && <> Summary covers only the latest {summary.boundedToLatest} prescriptions.</>}

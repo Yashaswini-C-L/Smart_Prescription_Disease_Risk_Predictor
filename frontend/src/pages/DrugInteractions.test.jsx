@@ -298,12 +298,72 @@ test('prescription view has no catalog, isolates cards and displays all outcomes
   expect(screen.getByText(DISCLAIMER)).toBeVisible();
 });
 
+function singlePrescription(rx) {
+  const result = snapshot();
+  const checked = ['partial', 'complete'].includes(rx.status);
+  const severityTotals = { major: 0, moderate: 0, minor: 0, unknown: 0 };
+  rx.interactions.forEach(hit => { severityTotals[hit.severity]++; });
+  Object.assign(result.data, {
+    prescriptions: [rx], totalPrescriptions: 1, prescriptionsAnalyzed: Number(checked),
+    prescriptionsNotChecked: Number(!checked), prescriptionsWithInteractions: Number(rx.interactions.length > 0),
+    highestSeverity: rx.interactions[0]?.severity ?? null, severityTotals
+  });
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  return screen.findByRole('region', { name: 'Drug interaction summary' });
+}
+
+test('summary highlights the highest-severity pair even when another prescription comes first', async () => {
+  const result = snapshot();
+  const [major, unknown, ...others] = result.data.prescriptions;
+  result.data.prescriptions = [unknown, major, ...others];
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  const card = within(await screen.findByRole('region', { name: 'Drug interaction summary' }));
+  const hit = major.interactions[0];
+  expect(card.getByText('Prescription #2')).toBeVisible();
+  expect(card.getByText(`${hit.medicineA.genericName} + ${hit.medicineB.genericName}`)).toBeVisible();
+  expect(card.getByRole('status')).toHaveTextContent('Major');
+  expect(card.getByRole('status')).toHaveTextContent(/Consult your doctor or pharmacist/);
+});
+
+test('only fully checked prescriptions with no recorded interaction get the no-record heading', async () => {
+  const card = await singlePrescription(snapshot().data.prescriptions[2]);
+  expect(within(card).getByRole('heading')).toHaveTextContent('No interaction found in this database');
+  expect(card).toHaveTextContent('DDInter coverage is limited.');
+  expect(card).not.toHaveTextContent(/\bsafe\b/i);
+});
+
+test('a partial check cannot clear the entire prescription', async () => {
+  const rx = snapshot().data.prescriptions[2];
+  const card = await singlePrescription({ ...rx, status: 'partial', notChecked: [fixture.suggestions.data.items[0]] });
+  expect(within(card).getByRole('heading')).toHaveTextContent('Interaction check incomplete');
+  expect(screen.getByRole('article')).toHaveTextContent('No interaction found in this database for the medicines checked');
+  expect(screen.queryByText(rx.message)).toBeNull();
+});
+
+test('a saved prescription without medicine names explains why the file alone cannot be checked', async () => {
+  const rx = snapshot().data.prescriptions[3];
+  const card = await singlePrescription({ ...rx, medicinesInvolved: [], notChecked: [] });
+  expect(card).toHaveTextContent('Interaction check incomplete');
+  expect(screen.getByRole('article')).toHaveTextContent('Names are not read from the file.');
+  expect(screen.queryByText(/No interaction found/i)).toBeNull();
+});
+
+test('an unknown-only finding remains a recorded interaction', async () => {
+  const card = await singlePrescription(snapshot().data.prescriptions[1]);
+  expect(within(card).getByRole('status')).toHaveTextContent('Unknown');
+  expect(card).toHaveTextContent('Recorded, severity not classified.');
+  expect(screen.queryByText(/No interaction found/i)).toBeNull();
+});
+
 test('dashboard card shows counts without medicine cards and hides self data on a family profile', async () => {
   interactionService.summary.mockResolvedValue(snapshot());
   const view = render(<InteractionSummaryCard />);
   expect(await screen.findByText('With interactions')).toBeVisible();
   expect(screen.getByText('2')).toBeVisible();
   expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByText(/Warfarin/i)).toBeNull();
   usePatient.mockReturnValue({ selectedPatient: { _id: 'family', relationship: 'parent' } });
   interactionService.summary.mockResolvedValueOnce({ data: { prescriptions: [] } });
   view.rerender(<InteractionSummaryCard />);

@@ -99,6 +99,14 @@
 .ddi-rx header,.ddi-rx-result li,.ddi-highest { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
 .ddi-rx h2 { font-size:19px; font-weight:650; line-height:1.4; }
 .ddi-rx h3 { font-size:15px; font-weight:650; }
+.ddi-outcome,.ddi-featured-pair { padding:16px; border-radius:12px; }
+.ddi-outcome { display:flex; gap:12px; background:#f3f0e8; }
+.ddi-outcome svg { flex-shrink:0; margin-top:2px; }
+.ddi-outcome h2 { margin-bottom:4px; }
+.ddi-findings,.ddi-featured-pair { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.ddi-featured-pair { gap:4px; border-left:4px solid currentColor; }
+.ddi-featured-pair span { font-size:13px; font-weight:600; }
+.ddi-featured-pair strong { font-size:18px; line-height:1.4; }
 .ddi-rx time,.ddi-rx h2 span,.ddi-highest,.ddi-rx>p { color:#52635c; font-size:13px; }
 .ddi-rx .ddi-button { justify-self:start; min-width:88px; }
 .ddi-rx .ddi-button:focus-visible { outline:2px solid #263b36; outline-offset:4px; }
