@@ -636,7 +636,7 @@ The future endpoint must validate the active patient profile and return only ass
 
 ## Module 3 — Task 11 implementation update, 17 December 2026
 
-This update supersedes the earlier DDI proposal, manual endpoint table and DDI pending-work notes on this branch. The dashboard change remains with Member 1. The mounted router exposes the two saved-prescription reads and metadata.
+This update supersedes the earlier DDI proposal, manual endpoint table and DDI pending-work notes on this branch. The dashboard now uses the selected profile’s interaction summary. The mounted router exposes the two saved-prescription reads and metadata.
 
 The mounted router uses `protect`, `apiLimiter` and `resolvePatientContext()` for both prescription GETs. Pass the selected profile as the required query parameter `patientProfileId` (24 hex characters). No request body or account selector is accepted. The middleware checks ownership and active status before either query. Success responses include `{ success: true, message, data, disclaimer }`. Failures include `{ success: false, message, disclaimer }`. Cache policy is no-store. No results are persisted.
 
@@ -653,4 +653,4 @@ Each saved prescription is analyzed independently for the selected active patien
 
 The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileId)` in `backend/services/ddi/prescriptionSource.js`. Both history and summary use this filter for counts and reads. Keep both ownership predicates mandatory. If a reliable active-status field is agreed later, add the eligibility predicate there. Never infer activity from the record date or free-text duration.
 
-See [source contract](ddi/11-integration-contract.md) and [dashboard integration](ddi/12-handoff.md).
+See [source contract](ddi/11-integration-contract.md) and [dashboard integration](../handoff.md#dashboard-integration).

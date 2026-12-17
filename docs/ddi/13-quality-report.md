@@ -19,7 +19,7 @@ Task 9 follow-up: [14-closeout.md](14-closeout.md) records a reproduced test-hel
 
 The initial frontend failure is **not hidden by the reruns**: it occurred in the DDI suite while other work ran concurrently. The captured initial diagnostic output was truncated, so the exact failing assertion/root cause is unconfirmed. Focused and full reruns passed unchanged; no expectation was weakened and no timeout was increased. Treat this as unresolved intermittent test reliability evidence and reproduce with retained full diagnostics in CI before claiming consistently green runs. Existing act/router warnings remain; the DDI build reports lucide client-directive warnings. The first CRA build attempt failed on sandbox OS-temp permissions (EPERM), not compilation; the authorized retry compiled successfully.
 
-The CRA build still uses Member 1's placeholder App.jsx route; the Vite build includes the actual DDI page. A successful build does not prove final application mounting. Exact reproduction commands and mounts are in [12-handoff.md](12-handoff.md).
+At the time of this review, the CRA build still used a placeholder route and the Vite preview included the DDI page. For the integrated production build and current verification results, see the [final handoff](../../handoff.md).
 
 ### Reference verification and measured behavior
 

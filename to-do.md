@@ -2,6 +2,8 @@
 
 ## Implemented
 
+- [x] Imported the pinned eight-file DDInter snapshot into a fresh local test database and verified all reference counts and indexes. All 45 DDI tests passed. The full backend suite passed 171/171. [Import and workflow results](handoff.md#fresh-local-import-and-workflow-verification)
+
 - [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
 - [x] Read saved prescriptions through GET /api/interactions/prescriptions and GET /api/interactions/summary with patientProfileId. Full history uses pages of up to 20. Summary covers the latest 20 and states the total.
 - [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Task 11 backend tests passed 171/171.
@@ -14,7 +16,7 @@ The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileI
 
 ## Dashboard integration
 
-The dashboard and interaction page use the same profile-scoped summary for the latest 20 saved prescriptions. The interaction page also provides paginated history. The dashboard ignores the legacy fixed-zero counter. No additional dashboard mount, collection or migration is needed. See [dashboard verification](docs/ddi/12-handoff.md#dashboard-integration).
+The dashboard and interaction page use the same profile-scoped summary for the latest 20 saved prescriptions. The interaction page also provides paginated history. The dashboard ignores the legacy fixed-zero counter. No additional dashboard mount, collection or migration is needed. See [dashboard verification](handoff.md#dashboard-integration).
 
 ## One-time shared database import (one person, once)
 
@@ -28,7 +30,7 @@ The dashboard and interaction page use the same profile-scoped summary for the l
 
 ## Local setup and coordination
 
-See [the handoff](docs/ddi/12-handoff.md) for environment settings and test commands. Use the integrated React app and the Express server with a dedicated local database. Use the Family Management selector before checking prescriptions. Never use shared credentials for tests.
+See [the handoff](handoff.md) for environment settings and test commands. Use the integrated React app and the Express server with a dedicated local database. Use the Family Management selector before checking prescriptions. Never use shared credentials for tests.
 
 Member 2's MedicalRecord contract is now connected. Preserve accountOwnerId, patientProfileId, prescription record type, date and medicines[].name. Coordinate any eligibility changes with Member 3. Before deployment, confirm the shared DDInter import and verification with the team, review dependency audit findings and repeat the dashboard profile-switch check in the target environment.
 
