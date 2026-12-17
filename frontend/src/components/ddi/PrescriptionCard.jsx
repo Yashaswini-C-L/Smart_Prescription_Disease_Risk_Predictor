@@ -34,7 +34,9 @@ export default function PrescriptionCard({ analysis, number }) {
     {!missingNames && <section>
       <h3>Medicines involved</h3>
       {medicinesInvolved.length > 0 && <ul className="ddi-rx-list">
-        {medicinesInvolved.map(m => <li key={m.id}>{m.genericName}</li>)}
+        {medicinesInvolved.map(m => <li key={m.id}>
+          {m.matchedVia === 'synonym' ? `${m.alias} (checked as ${m.genericName})` : m.genericName}
+        </li>)}
       </ul>}
       {notChecked.length > 0 && <div className="ddi-notice">
         <strong>Some medicines were not checked.</strong>

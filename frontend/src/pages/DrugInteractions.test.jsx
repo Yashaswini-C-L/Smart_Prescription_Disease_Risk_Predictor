@@ -314,6 +314,18 @@ function singlePrescription(rx) {
   return screen.findByRole('region', { name: 'Drug interaction summary' });
 }
 
+test('a synonym shows its saved spelling and checked catalog name once beside a major finding', async () => {
+  const rx = snapshot().data.prescriptions[0];
+  rx.medicinesInvolved = rx.medicinesInvolved.map(m => m.genericName === 'Acetylsalicylic acid'
+    ? { ...m, matchedVia: 'synonym', alias: 'Aspirin' } : m);
+  await singlePrescription(rx);
+  const card = within(await screen.findByRole('article'));
+  expect(card.getByText('Aspirin (checked as Acetylsalicylic acid)')).toBeVisible();
+  expect(card.getByText('Major')).toBeVisible();
+  expect(card.getByText('Warfarin')).toBeVisible();
+  expect(card.queryByText(/not checked/i)).toBeNull();
+});
+
 test('summary highlights the highest-severity pair even when another prescription comes first', async () => {
   const result = snapshot();
   const [major, unknown, ...others] = result.data.prescriptions;
