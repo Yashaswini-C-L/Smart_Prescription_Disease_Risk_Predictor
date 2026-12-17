@@ -4,9 +4,24 @@
 
 The dashboard and the protected `/interactions` page are integrated. Both read the selected profile’s saved prescriptions from Member 2’s medical records. The router, sidebar and dashboard card are already mounted. No additional result collection or migration is needed.
 
-**Before release**, the database owner should confirm whether the shared DDInter catalog has been imported and verified. Follow the [import procedure](#shared-database-import) if needed. Local tests used a separate database and cannot establish the shared database’s status.
+**The shared DDInter import is complete.** The team can use `SmartPrescriptionDB` without importing the CSVs again. See the [verification results](#shared-database-import) and [remaining release checks](#release-checks).
 
 [Release checklist](to-do.md) · [Maintenance notes](agent.md) · [API contract](docs/ddi/09-api.md) · [Frontend guide](docs/ddi/10-frontend.md) · [Prescription source](docs/ddi/11-integration-contract.md)
+
+## Latest integration check
+
+On 18 December 2026 the local production React build and Express backend ran against the shared `SmartPrescriptionDB` on `SMART-RISKMERGED` (application commit `6702c84`). This check did not cover a deployed server.
+
+| Check | Observed result |
+| --- | --- |
+| Authentication | The backend loaded the persistent signing key from the ignored `backend/.env`. Chromium stayed signed in across a second backend restart. Firefox signed in separately. The health endpoint returned HTTP 200. |
+| Prescription entry | A disposable account started with an empty profile. Member 2’s form saved one prescription containing warfarin and aspirin (HTTP 201). Both names were present on the intended profile. |
+| Drug Interaction page | The red Major card showed both catalog names, “aspirin (checked as Acetylsalicylic acid)” and the consultation recommendation. Both medicines were checked. |
+| Dashboard | 1 stored, 1 analyzed, 1 with interactions and 0 with too few medicines. Severity totals were 1 major, 0 moderate, 0 minor and 0 unknown. |
+| Browser coverage | Chromium 149 and Firefox 151 displayed both views at 360, 768 and 1280 px without horizontal overflow. |
+| Cleanup | Removed the temporary prescription, profile and account. Confirmed zero remaining records for that test owner. |
+
+The [latest automated run](#task-12-verification) used local data. All **287 tests** passed (175 backend and 112 frontend), along with the React production build and DDI preview build. The shared check above was a separate browser run.
 
 ## What the results mean
 
@@ -29,7 +44,7 @@ Results are computed on request. Keep the empty profile, unavailable catalog and
 
 ## Fresh local import and workflow verification
 
-On 17 December 2026, the integration check used the eight existing DDInter 2.0 CSVs in `data/raw/ddinter/` and a new, empty database named `ddi_integration_20261217_a7_test` on loopback port 27183. Both `MONGODB_URI` and `TEST_MONGODB_URI` pointed to this local database for the checks. The shared import into `SmartPrescriptionDB` remains pending coordination with its owner.
+On 17 December 2026, the integration check used the eight existing DDInter 2.0 CSVs in `data/raw/ddinter/` and a new, empty database named `ddi_integration_20261217_a7_test` on loopback port 27183. Both `MONGODB_URI` and `TEST_MONGODB_URI` pointed to this local database for the checks. This earlier run preceded the [shared verification](#shared-database-import).
 
 From `backend/`, the dry run (`npm.cmd run ddi:import -- '--dry-run'`) read 222,383 rows and found 62,148 duplicates. The subsequent `npm run ddi:import` inserted 1,939 medicines and 160,235 interaction pairs in 56.209 seconds. The snapshot SHA-256 was `be2278c7d472e0a04babd3df7d0f1585e69f473efbab034387147a608f83003a`.
 
@@ -66,7 +81,7 @@ The card uses the authenticated client to request `GET /api/interactions/summary
 
 ### Local dashboard verification
 
-The production build compiled and all 108 frontend tests passed across 14 suites. The Drug Interaction page highlights the highest-severity pair with its prescription number. Enter generic names in Medicine Details during upload. Attached files are not scanned for names. See the [result states](docs/ddi/10-frontend.md#results-after-saving-a-prescription).
+An earlier dashboard build passed all 108 frontend tests then present across 14 suites. The Drug Interaction page highlights the highest-severity pair with its prescription number. Enter generic names in Medicine Details during upload. Attached files are not scanned for names. See the [result states](docs/ddi/10-frontend.md#results-after-saving-a-prescription).
 
 Chromium exercised the upload form with five temporary prescriptions covering a major pair, an unknown-severity pair, a pair without a record, one medicine and no names. Chromium and Firefox displayed the resulting cards at 360, 768 and 1280 px without horizontal overflow. No fixture names appeared in local storage. The temporary records, profile and account were removed.
 
@@ -85,7 +100,7 @@ Switching back restored the first profile’s counts. The lab report was exclude
 
 The backend suite passed **171/171 tests across 24 suites** in the 17 December 2026 run. The request monitor recorded 143 fixed-path audit entries for 143 HTTP requests and zero writes. Tests covered foreign and archived profiles, unavailable catalogs, unmatched names and pagination. With 21 prescriptions, 20 entered the summary window and one remained available in history.
 
-Earlier browser checks also confirmed that an expired token redirected to login and that fixture medicine names did not appear in local storage. The [dashboard checks](#dashboard-integration) above include the latest frontend results.
+Earlier browser checks also confirmed that an expired token redirected to login and that fixture medicine names did not appear in local storage. See the [latest integration check](#latest-integration-check) for current browser results.
 
 ## Environment and setup
 
@@ -105,13 +120,21 @@ Run `npm ci` in both `backend/` and `frontend/`. Configure the environment below
 | DDI_DEV_PASSWORD | Optional private password for the dedicated local preview fixture account |
 | DDI_DEV_PORT | Optional harness port; default 5001; update only preview proxy if overriding |
 
-Supply secrets privately. The import and verification scripts read `MONGODB_URI` from the process environment. Keep populated environment files out of Git. See [local development notes](backend/dev/README.md) for the optional preview.
+Configure each checkout privately. This checkout’s `JWT_SECRET` persists across restarts. Keep it stable and out of Git. The application loads `backend/.env` on startup. The standalone import and verification scripts need `MONGODB_URI` in the process environment. See [local development notes](backend/dev/README.md) for the optional preview.
 
 ## Shared database import
 
+**Completed and verified in `SmartPrescriptionDB`.** The dry run parsed eight CSVs with 222,383 rows and 62,148 duplicates. Both reference collections were empty before the import. The importer inserted 1,939 medicines and 160,235 pairs without changing existing documents. Import took 5,130.920 seconds and verification took 21.708 seconds.
+
+All [verification counts](#shared-verification-counts) matched the source. All three index checks and five random CSV comparisons passed. No additional import is needed for this database.
+
+### Future imports only
+
+Use this procedure only for a new database or an approved catalog change. Skip it for normal application setup.
+
 Obtain the eight approved, unchanged CSVs through DDInter's official download route as described in [license and citation notes](docs/ddi/02-license-notes.md). Place them in repository-root `data/raw/ddinter/`: `ddinter_downloads_code_A.csv`, B, D, H, L, P, R and V with the same filename pattern. Raw files and import logs are gitignored. The importer pins the inspected SHA-256 snapshot; different source files must be inspected and approved, not forced through by editing the hash/counts.
 
-Before touching the shared database, the team database owner must approve the target and import window. Privately set MONGODB_URI to the intended database, ensure backups/restore arrangements for any existing reference collections, and stop on conflicts rather than deleting data. No shared database has been connected to or imported during this handoff.
+For a future shared import, confirm the target and import window with the database owner. Set `MONGODB_URI` privately in the shell, arrange a backup for existing collections and stop on conflicts without deleting data.
 
 From `backend/` in PowerShell
 
@@ -143,15 +166,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Verification failed; do not release the module
 
 The manual gate records operator intent, not an independent URI comparison; the preceding live database-name check remains mandatory. The importer creates required indexes and upserts in batches of 1000. It does not erase collections. A conflicting existing document can cause a unique-index error; investigate rather than forcing a replacement. Re-running the exact snapshot is idempotent, as tested in Task 3. Restart application processes after importing/updating the catalog because the resolver caches reference names in memory.
 
-| Verification | Expected |
+### Shared verification counts
+
+| Check | Verified in SmartPrescriptionDB |
 | --- | ---: |
-| Medicines | 1939 |
-| Interaction documents / unique pairs | 160235 / 160235 |
-| Major | 26914 |
-| Moderate | 96675 |
-| Minor | 6833 |
-| Unknown | 29813 |
-| Missing/mismatched medicines, reversed/duplicate/self pairs, dangling references, missing CSV pairs, provenance mismatches | 0 each |
+| Medicines | 1,939 |
+| Interaction documents / unique pairs | 160,235 / 160,235 |
+| Major | 26,914 |
+| Moderate | 96,675 |
+| Minor | 6,833 |
+| Unknown | 29,813 |
+| Missing or mismatched medicines, reversed or duplicate pairs, noncanonical or self pairs, dangling references, missing CSV pairs and pair or provenance mismatches | 0 each |
 
 Verifier also checks medicine _id/searchName indexes, unique medicineA+medicineB index and five random real CSV pairs. Collection names are exactly `medicines` and `druginteractions`; do not rename them. Unknown is 29,813 / 160,235 = **18.61%** of unique recorded pairs, not a low-risk category.
 
@@ -159,10 +184,11 @@ Verifier also checks medicine _id/searchName indexes, unique medicineA+medicineB
 
 The commands below use PowerShell on Windows.
 
-Populate a dedicated local reference database first. Never set TEST_MONGODB_URI to the shared database. Run from `backend/`.
+Populate a dedicated local reference database first. Never set `TEST_MONGODB_URI` to the shared database. Run from `backend/` in a separate test shell and close it afterward so the local database settings do not override normal app startup.
 
 ```powershell
-$env:TEST_MONGODB_URI='mongodb://127.0.0.1:27183/smart_risk_ddi_dev'
+$env:TEST_MONGODB_URI='mongodb://127.0.0.1:27183/smart_integration_dev'
+$env:MONGODB_URI=$env:TEST_MONGODB_URI
 node -e 'process.env.JWT_SECRET=require("node:crypto").randomBytes(48).toString("hex");const r=require("node:child_process").spawnSync("npm.cmd",["test"],{stdio:"inherit",env:process.env,shell:true});process.exit(r.status??1)'
 ```
 
@@ -174,10 +200,12 @@ Run from `frontend/`.
 $env:CI='true'
 npm.cmd test -- --watchAll=false --runInBand
 npm run build
+npm run build:ddi
 ```
 
 ## Release checks
 
+- Coordinate credential rotation with the database owner, update private configurations and verify connectivity after rotation.
 - Run `npm audit --omit=dev` and `npm audit` separately in both application directories. [Task 9 close-out](docs/ddi/14-closeout.md) records the historical findings. Review critical and high findings with the team before deployment and test major upgrades separately.
 - Repeat the profile-switch test on the deployed build using designated test accounts. Check unavailable-catalog handling in an isolated test environment. Safari and assistive-technology checks remain open.
 - Keep the [DDInter attribution](docs/ddi/02-license-notes.md) in the application and report. Keep raw CSV files, import logs, credentials and patient documents out of Git.

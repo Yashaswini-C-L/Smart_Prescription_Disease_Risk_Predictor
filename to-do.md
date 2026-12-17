@@ -2,16 +2,15 @@
 
 ## Implemented
 
-- [x] [Task 12 verification](handoff.md#task-12-verification) passed 175 backend and 112 frontend tests, both builds and six browser/width combinations.
-- [x] Task 12 added exact aliases for Aspirin, Paracetamol, Adrenaline and Albuterol. Show the checked name, deduplicate by ID and keep fuzzy candidates unchecked. See [maintenance and verification](docs/ddi/06-name-standardization.md#adding-an-entry).
+Verified on 18 December 2026 on `SMART-RISKMERGED`. The app ran locally against the shared database. See the [integration results](handoff.md#latest-integration-check).
 
-- [x] Imported the pinned eight-file DDInter snapshot into a fresh local test database and verified all reference counts and indexes. All 45 DDI tests passed. The full backend suite passed 171/171. [Import and workflow results](handoff.md#fresh-local-import-and-workflow-verification)
-
-- [x] Merge team main, including real medical records, authentication, selected profile and route mounts.
-- [x] Read saved prescriptions through GET /api/interactions/prescriptions and GET /api/interactions/summary with patientProfileId. Full history uses pages of up to 20. Summary covers the latest 20 and states the total.
-- [x] Verify real local records and cross-profile isolation. Browser checks passed at three widths in Chromium and Firefox. See [verification evidence](docs/ddi/10-frontend.md). Task 11 backend tests passed 171/171.
-- [x] Replace the dashboard placeholder with `InteractionSummaryCard`. The production build and all 103 frontend tests passed across 14 suites.
-- [x] Compare the dashboard with `/interactions` before and after switching profiles in Chromium and Firefox at 360, 768 and 1280 px.
+- [x] Integrated authentication, family profile selection, medical records and the protected interaction routes. Both `/api/interactions/prescriptions` and `/api/interactions/summary` require `patientProfileId`.
+- [x] Completed the [shared DDInter import](#shared-database-import). No repeat import is needed.
+- [x] Configured a persistent signing key in this checkout’s ignored `backend/.env`. Chromium retained its session across a backend restart. Firefox passed a fresh login.
+- [x] Added verified names for Aspirin, Paracetamol, Adrenaline and Albuterol. The card shows the checked catalog name. Duplicate spellings count once per ID. See [name maintenance](docs/ddi/06-name-standardization.md#adding-an-entry).
+- [x] Saved warfarin and aspirin through the timeline form. The red Major card showed the aspirin mapping and recommendation. The dashboard showed 1 stored, 1 analyzed, 1 with interactions, 1 Major and 0 with too few medicines.
+- [x] Verified both views in Chromium 149 and Firefox 151 at 360, 768 and 1280 px. Removed the temporary prescription, profile and user and confirmed cleanup.
+- [x] Passed [287 automated tests on local data](handoff.md#task-12-verification) (175 backend, 112 frontend) and both frontend builds. Earlier [local profile-switch checks](handoff.md#local-dashboard-verification) confirmed that counts follow the selected profile.
 
 Each saved prescription is analyzed independently for the selected active patient profile. Interactions across different prescriptions are not detected. No medicines are pooled across people. Saved is not the same as currently taken. Only generic names are supported. Brand names are not matched. There is no brand-to-generic mapping. Unrecognized and ambiguous names are shown as “not checked”. Only exact standardized matches enter pair checks. DDInter provides severity only, with no descriptions.
 
@@ -21,21 +20,19 @@ The single inclusion rule is `prescriptionFilter(accountOwnerId, patientProfileI
 
 The dashboard and interaction page use the same profile-scoped summary for the latest 20 saved prescriptions. The interaction page also provides paginated history. The dashboard ignores the legacy fixed-zero counter. No additional dashboard mount, collection or migration is needed. See [dashboard verification](handoff.md#dashboard-integration).
 
-## One-time shared database import (one person, once)
+## Shared database import
 
-1. Confirm the exact database name with the team.
-2. Run the import with `--dry-run` first and check the counts.
-3. Run the real import once. It is safe to re-run (idempotent), but only one person should do it.
-4. Run `npm run ddi:verify`. Expected: 1,939 medicines, 160,235 pairs, major 26,914, moderate 96,675, minor 6,833 and unknown 29,813.
-5. Tell the team when done.
+**Complete.** The eight-file DDInter snapshot in `SmartPrescriptionDB` contains 1,939 medicines and 160,235 unique pairs. The verifier counted 26,914 major, 96,675 moderate, 6,833 minor and 29,813 unknown. All three index checks and five CSV spot checks passed with zero missing or mismatched records. See [shared verification counts](handoff.md#shared-verification-counts).
 
----
+## Remaining release checks
+
+- [ ] Coordinate database credential rotation with the owner. Update private configurations and confirm connectivity afterward.
+- [ ] Review the dependency audit findings with the team before deployment.
+- [ ] On the deployed build, repeat the profile-switch check using designated accounts. Safari and assistive-technology checks remain open.
 
 ## Local setup and coordination
 
-See [the handoff](handoff.md) for environment settings and test commands. Use the integrated React app and the Express server with a dedicated local database. Use the Family Management selector before checking prescriptions. Never use shared credentials for tests.
-
-Member 2's MedicalRecord contract is now connected. Preserve accountOwnerId, patientProfileId, prescription record type, date and medicines[].name. Coordinate any eligibility changes with Member 3. Before deployment, confirm the shared DDInter import and verification with the team, review dependency audit findings and repeat the dashboard profile-switch check in the target environment.
+Follow the [setup instructions](handoff.md#environment-and-setup) and [test commands](handoff.md#test-commands). Keep automated tests on a dedicated loopback database. Preserve Member 2’s record fields `accountOwnerId`, `patientProfileId`, `recordType`, `recordDate` and `medicines[].name`. Coordinate eligibility changes with Member 3.
 
 ## SRS status (Module 3 only)
 
