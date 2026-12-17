@@ -43,7 +43,8 @@ const InteractionResults = forwardRef(function InteractionResults({ response, pe
         </div>}
         {check.noRecordPairCount > 0 && <section className="ddi-no-record">
           <div className="ddi-notice-heading"><Info size={18} aria-hidden="true" /><h3>No interaction found in this database</h3></div>
-          <p className="ddi-hint">{check.noRecordPairCount} of {check.totalPairsChecked} checked pairs have no record. Database coverage is limited.</p>
+          <p className="ddi-hint">{check.noRecordPairCount} of {check.totalPairsChecked} checked pairs have no record.</p>
+          <p>Coverage is limited. Consult your doctor or pharmacist.</p>
           <details><summary>View pairs with no record ({check.noRecordPairCount})</summary>
             <ul>{check.pairsChecked.filter(pair => pair.status === 'no_record').map(pair => <li className="ddi-wrap" key={JSON.stringify([pair.medicineA.id, pair.medicineB.id])}>
               {pair.medicineA.genericName} + {pair.medicineB.genericName}

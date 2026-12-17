@@ -20,7 +20,7 @@ export default function PrescriptionCard({ analysis, number }) {
         <h3>{status === 'partial' && !interactions.length
           ? 'No interaction found in this database for the medicines checked'
           : analysis.message}</h3>
-        {interactions.length > 0 && <>
+        {interactions.length === 0 ? <p>Coverage is limited. Consult your doctor or pharmacist.</p> : <>
           <p>{analysis.explanation}</p>
           <ul>{interactions.map(hit => <li key={hit.medicineA.id + '/' + hit.medicineB.id}>
             <div><strong>{hit.medicineA.genericName} + {hit.medicineB.genericName}</strong>

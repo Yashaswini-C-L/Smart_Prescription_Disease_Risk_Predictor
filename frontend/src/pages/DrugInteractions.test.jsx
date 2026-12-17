@@ -189,6 +189,7 @@ test('a real absent pair uses database-specific no-record wording', async () => 
   await choosePair(fixture.noRecord);
   fireEvent.click(screen.getByRole('button', { name: 'Check interactions' }));
   expect(await screen.findByRole('heading', { name: 'No interaction found in this database' })).toBeVisible();
+  expect(screen.getByText('Coverage is limited. Consult your doctor or pharmacist.')).toBeVisible();
   expect(screen.queryByText('Description not available in the reference data')).not.toBeInTheDocument();
 });
 
@@ -330,8 +331,45 @@ test('summary highlights the highest-severity pair even when another prescriptio
 test('only fully checked prescriptions with no recorded interaction get the no-record heading', async () => {
   const card = await singlePrescription(snapshot().data.prescriptions[2]);
   expect(within(card).getByRole('heading')).toHaveTextContent('No interaction found in this database');
-  expect(card).toHaveTextContent('DDInter coverage is limited.');
+  expect(within(card).getByText('Coverage is limited. Consult your doctor or pharmacist.')).toBeVisible();
+  expect(screen.getByRole('article')).toHaveTextContent('Coverage is limited. Consult your doctor or pharmacist.');
+  expect(card).not.toHaveTextContent('Medicines not checked:');
+  expect(card).not.toHaveTextContent('Check the spelling or use generic names.');
   expect(card).not.toHaveTextContent(/\bsafe\b/i);
+});
+
+test('a major warning remains visible with one unmatched medicine counted separately', async () => {
+  const major = snapshot().data.prescriptions[0];
+  const unmatched = fixture.brand.data.items[0];
+  const card = await singlePrescription({ ...major, status: 'partial', notChecked: [unmatched] });
+
+  expect(within(card).getByRole('status')).toHaveTextContent('Major');
+  expect(within(card).getByText('Medicines not checked: 1')).toBeVisible();
+  expect(within(card).getByText('Check the spelling or use generic names.')).toBeVisible();
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^0$/);
+  expect(screen.getByRole('article')).toHaveTextContent(unmatched.input + ' — not checked');
+});
+
+test('summary adds unmatched entries across prescriptions and counts too few separately', async () => {
+  const result = snapshot();
+  const [major, unknown, , single] = result.data.prescriptions;
+  Object.assign(major, { status: 'partial', notChecked: [fixture.brand.data.items[0]] });
+  Object.assign(unknown, { status: 'partial', notChecked: [fixture.suggestions.data.items[0]] });
+  single.notChecked = [];
+  interactionService.summary.mockResolvedValue(result);
+  render(<DrugInteractions />);
+  const card = await screen.findByRole('region', { name: 'Drug interaction summary' });
+  expect(within(card).getByText('Medicines not checked: 2')).toBeVisible();
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^1$/);
+  expect(within(card).queryByText('Not checked')).toBeNull();
+});
+
+test('over-limit prescriptions do not inflate the too-few count', async () => {
+  const rx = snapshot().data.prescriptions[3];
+  const card = await singlePrescription({ ...rx, status: 'review_required', medicinesInvolved: fixture.catalog.slice(0, 21), notChecked: [],
+    message: 'Review required. This prescription exceeds the limit of 20 distinct medicines.' });
+  expect(within(card).getByText('Prescriptions with too few medicines').nextElementSibling).toHaveTextContent(/^0$/);
+  expect(card).not.toHaveTextContent('Medicines not checked:');
 });
 
 test('a partial check cannot clear the entire prescription', async () => {

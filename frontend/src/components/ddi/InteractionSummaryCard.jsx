@@ -26,7 +26,7 @@ function CheckOutcome({ summary, showPrescriptions }) {
     const Icon = complete ? Info : CircleHelp;
     let detail = 'No medicine pairs could be compared. Review the individual prescriptions for details.';
     if (complete) {
-      detail = 'This result covers only the medicine pairs checked within each prescription. DDInter coverage is limited.';
+      detail = 'Coverage is limited. Consult your doctor or pharmacist.';
     } else if (summary.prescriptionsAnalyzed > 0) {
       detail = 'No interaction was found among the pairs checked. Some medicines or prescriptions could not be checked.';
     }
@@ -84,6 +84,11 @@ function SavedResults({ profileId, showPrescriptions }) {
     return <p className="ddi-card" role="alert">Interaction reference data is unavailable.</p>;
   }
   if (!prescriptions.length) return <p className="ddi-card" role="status">No saved prescriptions found for this patient profile.</p>;
+
+  // The API's prescriptionsNotChecked also includes prescriptions over the medicine limit.
+  const tooFew = prescriptions.filter(rx => rx.status === 'not_enough_medicines').length;
+  const medicinesNotChecked = prescriptions.reduce((total, rx) => total + rx.notChecked.length, 0);
+
   return <div className="ddi-rx-stack">
     {response.demoLabel && <strong className="ddi-demo">{response.demoLabel}</strong>}
     <section className="ddi-card ddi-rx" aria-label="Drug interaction summary">
@@ -96,8 +101,12 @@ function SavedResults({ profileId, showPrescriptions }) {
       <dl className="ddi-metrics" aria-live="polite">
         <div><dt>Analyzed</dt><dd>{summary.prescriptionsAnalyzed}</dd></div>
         <div><dt>With interactions</dt><dd>{summary.prescriptionsWithInteractions}</dd></div>
-        <div><dt>Not checked</dt><dd>{summary.prescriptionsNotChecked}</dd></div>
+        <div><dt>Prescriptions with too few medicines</dt><dd>{tooFew}</dd></div>
       </dl>
+      {medicinesNotChecked > 0 && <div className="ddi-notice" role="note">
+        <strong>Medicines not checked: {medicinesNotChecked}</strong>
+        <p>Check the spelling or use generic names.</p>
+      </div>}
       <div className="ddi-summary">{SEVERITIES.map(level =>
         <div className="ddi-summary-item" key={level}>
           <SeverityBadge severity={level} /><strong>{severityTotals[level]}</strong>
