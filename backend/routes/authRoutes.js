@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   registerUser,
   loginUser,
+  logoutUser,
   getUserProfile,
   updateUserProfile,
   deleteAccount,
@@ -31,6 +32,9 @@ const {
 router.post('/register', registerLimiter, validateRegistration, registerUser);
 router.post('/login', loginLimiter, validateLogin, loginUser);
 router.post('/reactivate-account', reactivateAccountLimiter, validateReactivateAccount, reactivateAccount);
+
+// Logout handles valid, expired, and invalid tokens idempotently (clears cookie; bumps tokenVersion only for verified tokens)
+router.post('/logout', apiLimiter, logoutUser);
 
 // Protected patient profile & account routes
 router.get('/profile', apiLimiter, protect, getUserProfile);

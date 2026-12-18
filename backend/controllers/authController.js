@@ -4,16 +4,62 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const PatientProfile = require('../models/PatientProfile');
 const { getJwtSecret, JWT_CONFIG } = require('../config/jwtConfig');
+const { AUTH_COOKIE_NAME, extractCookieToken } = require('../middleware/authMiddleware');
 const {
   isTransactionUnsupportedError,
   runWithTransactionOrFallback,
   runRequiredTransaction
 } = require('../utils/mongoTransaction');
 
-// Extensible cascade cleanup registry for future owner/patient-scoped clinical models
+const isProductionCookieEnv = () =>
+  process.env.NODE_ENV === 'production' ||
+  String(process.env.RENDER || '').trim().toLowerCase() === 'true';
+
+const buildAuthCookieValue = (token, { maxAgeSeconds = 86400 } = {}) => {
+  const isProd = isProductionCookieEnv();
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token || '')}`,
+    'HttpOnly',
+    'Path=/api',
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (maxAgeSeconds <= 0) {
+    parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  }
+  if (isProd) {
+    parts.push('SameSite=None');
+    parts.push('Secure');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+};
+
+const setAuthCookie = (res, token) => {
+  if (res && typeof res.setHeader === 'function' && token) {
+    res.setHeader('Set-Cookie', buildAuthCookieValue(token, { maxAgeSeconds: 86400 }));
+  }
+};
+
+const clearAuthCookie = (res) => {
+  if (res && typeof res.setHeader === 'function') {
+    res.setHeader('Set-Cookie', buildAuthCookieValue('', { maxAgeSeconds: 0 }));
+  }
+};
+
+// Extensible cascade cleanup registry for owner/patient-scoped clinical models
 // (e.g., MedicalRecord, RiskAssessment, patient-scoped interaction logs).
 // Shared reference catalogs (Medicine, DrugInteraction) must never be registered here.
 const ACCOUNT_CASCADE_CLEANUP_HANDLERS = [];
+
+const registerAccountCascadeCleanupHandler = (handler) => {
+  if (
+    typeof handler === 'function' &&
+    !ACCOUNT_CASCADE_CLEANUP_HANDLERS.includes(handler)
+  ) {
+    ACCOUNT_CASCADE_CLEANUP_HANDLERS.push(handler);
+  }
+};
 
 const nativeUserDeleteOne = User.deleteOne;
 const nativeProfileFindOneAndUpdate = PatientProfile.findOneAndUpdate;
@@ -149,6 +195,9 @@ const registerUser = async (req, res) => {
       hashedPassword
     });
 
+    const token = generateToken(user._id, user.tokenVersion ?? 0);
+    setAuthCookie(res, token);
+
     res.status(201).json({
       success: true,
       message: 'User registered successfully',
@@ -158,7 +207,7 @@ const registerUser = async (req, res) => {
           name: user.name,
           email: user.email
         },
-        token: generateToken(user._id, user.tokenVersion ?? 0)
+        token
       }
     });
   } catch (error) {
@@ -211,6 +260,9 @@ const loginUser = async (req, res) => {
       });
     }
 
+    const token = generateToken(user._id, user.tokenVersion ?? 0);
+    setAuthCookie(res, token);
+
     res.status(200).json({
       success: true,
       message: 'Login successful',
@@ -223,7 +275,7 @@ const loginUser = async (req, res) => {
           gender: user.gender,
           bloodGroup: user.bloodGroup
         },
-        token: generateToken(user._id, user.tokenVersion ?? 0)
+        token
       }
     });
   } catch (error) {
@@ -424,32 +476,65 @@ const deleteAccount = async (req, res) => {
       });
     }
 
-    await runRequiredTransaction(async (session) => {
-      const ownedProfiles = await PatientProfile.find(
-        { accountOwnerId: userId },
-        '_id',
-        { session }
-      );
-      const ownedProfileIds = Array.isArray(ownedProfiles)
-        ? ownedProfiles.map((profile) => profile._id)
-        : [];
-
-      for (const cleanupHandler of ACCOUNT_CASCADE_CLEANUP_HANDLERS) {
-        await cleanupHandler({ userId, ownedProfileIds, session });
+    let postCommitTasks = [];
+    const registerPostCommitTask = (taskFn) => {
+      if (typeof taskFn === 'function') {
+        postCommitTasks.push(taskFn);
       }
+    };
 
-      await PatientProfile.deleteMany({ accountOwnerId: userId }, { session });
+    try {
+      await runRequiredTransaction(async (session) => {
+        // Reset queued post-commit hooks on each transaction retry so aborted attempts never run twice
+        postCommitTasks = [];
 
-      const userDeleteResult = await User.deleteOne(
-        { _id: userId, isActive: { $ne: false } },
-        { session }
+        const ownedProfiles = await PatientProfile.find(
+          { accountOwnerId: userId },
+          '_id',
+          { session }
+        );
+        const ownedProfileIds = Array.isArray(ownedProfiles)
+          ? ownedProfiles.map((profile) => profile._id)
+          : [];
+
+        for (const cleanupHandler of ACCOUNT_CASCADE_CLEANUP_HANDLERS) {
+          await cleanupHandler({
+            userId,
+            ownedProfileIds,
+            session,
+            registerPostCommitTask
+          });
+        }
+
+        await PatientProfile.deleteMany({ accountOwnerId: userId }, { session });
+
+        const userDeleteResult = await User.deleteOne(
+          { _id: userId, isActive: { $ne: false } },
+          { session }
+        );
+        if (!userDeleteResult || userDeleteResult.deletedCount === 0) {
+          const notFoundErr = new Error('Account no longer exists');
+          notFoundErr.codeName = 'AccountNotFound';
+          throw notFoundErr;
+        }
+      });
+    } catch (txErr) {
+      postCommitTasks = [];
+      throw txErr;
+    }
+
+    if (postCommitTasks.length > 0) {
+      const settledTasks = await Promise.allSettled(
+        postCommitTasks.map((taskFn) => Promise.resolve().then(() => taskFn()))
       );
-      if (!userDeleteResult || userDeleteResult.deletedCount === 0) {
-        const notFoundErr = new Error('Account no longer exists');
-        notFoundErr.codeName = 'AccountNotFound';
-        throw notFoundErr;
+      for (const settled of settledTasks) {
+        if (settled.status === 'rejected') {
+          logSafeAuthError('Post-commit cascade cleanup failure', settled.reason);
+        }
       }
-    });
+    }
+
+    clearAuthCookie(res);
 
     return res.status(200).json({
       success: true,
@@ -541,6 +626,8 @@ const archiveAccount = async (req, res) => {
       });
     }
 
+    clearAuthCookie(res);
+
     return res.status(200).json({
       success: true,
       message: 'Account has been archived. Your health records and family profiles are preserved.'
@@ -614,6 +701,9 @@ const reactivateAccount = async (req, res) => {
       });
     }
 
+    const token = generateToken(reactivatedUser._id, reactivatedUser.tokenVersion ?? 0);
+    setAuthCookie(res, token);
+
     return res.status(200).json({
       success: true,
       message: 'Account reactivated successfully',
@@ -626,7 +716,7 @@ const reactivateAccount = async (req, res) => {
           gender: reactivatedUser.gender,
           bloodGroup: reactivatedUser.bloodGroup
         },
-        token: generateToken(reactivatedUser._id, reactivatedUser.tokenVersion ?? 0)
+        token
       }
     });
   } catch (error) {
@@ -638,15 +728,100 @@ const reactivateAccount = async (req, res) => {
   }
 };
 
+const LOGOUT_OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+const extractBearerToken = (authHeader) => {
+  if (!authHeader || typeof authHeader !== 'string') {
+    return null;
+  }
+  const parts = authHeader.trim().split(/\s+/);
+  if (parts.length === 2 && parts[0] === 'Bearer' && parts[1]) {
+    return parts[1];
+  }
+  return null;
+};
+
+// @desc    Revoke active session tokenVersion server-side and clear HttpOnly auth cookie
+// @route   POST /api/auth/logout
+// @access  Public / Optional-Auth (validates signature even if expired; always clears cookie)
+const logoutUser = async (req, res) => {
+  try {
+    let targetUserId = null;
+    let targetTokenVersion = null;
+
+    const suppliedToken =
+      extractBearerToken(req.headers?.authorization) ||
+      extractCookieToken(req.headers?.cookie);
+
+    if (suppliedToken) {
+      try {
+        const decoded = jwt.verify(suppliedToken, getJwtSecret(), {
+          algorithms: ['HS256'],
+          issuer: JWT_CONFIG.issuer,
+          ignoreExpiration: true
+        });
+        const subjectId = typeof decoded?.sub === 'string' ? decoded.sub.trim() : '';
+        const ver = decoded?.tokenVersion === undefined ? 0 : decoded.tokenVersion;
+        if (
+          LOGOUT_OBJECT_ID_REGEX.test(subjectId) &&
+          typeof ver === 'number' &&
+          Number.isInteger(ver) &&
+          ver >= 0
+        ) {
+          targetUserId = subjectId;
+          targetTokenVersion = ver;
+        }
+      } catch {
+        // Malformed, invalid-signature, or untrusted token: clear cookie without touching DB
+      }
+    } else if (req.user?._id || req.user?.id) {
+      targetUserId = req.user._id || req.user.id;
+    }
+
+    if (targetUserId) {
+      const versionFilter =
+        targetTokenVersion === null
+          ? { _id: targetUserId }
+          : {
+              _id: targetUserId,
+              $or: [
+                { tokenVersion: targetTokenVersion },
+                ...(targetTokenVersion === 0
+                  ? [{ tokenVersion: { $exists: false } }, { tokenVersion: null }]
+                  : [])
+              ]
+            };
+      await User.findOneAndUpdate(versionFilter, { $inc: { tokenVersion: 1 } });
+    }
+
+    clearAuthCookie(res);
+    return res.status(200).json({
+      success: true,
+      message: 'Logged out successfully'
+    });
+  } catch (error) {
+    logSafeAuthError('Logout failure', error);
+    clearAuthCookie(res);
+    return res.status(500).json({
+      success: false,
+      message: 'An error occurred while signing out'
+    });
+  }
+};
+
 module.exports = {
   DUMMY_HASH,
   generateToken,
+  setAuthCookie,
+  clearAuthCookie,
   registerUser,
   loginUser,
+  logoutUser,
   getUserProfile,
   updateUserProfile,
   deleteAccount,
   archiveAccount,
   reactivateAccount,
-  ACCOUNT_CASCADE_CLEANUP_HANDLERS
+  ACCOUNT_CASCADE_CLEANUP_HANDLERS,
+  registerAccountCascadeCleanupHandler
 };

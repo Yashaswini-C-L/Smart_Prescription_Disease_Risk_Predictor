@@ -7,6 +7,7 @@ Maintained by Member 4 (member-4-ml-prediction).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -277,6 +278,7 @@ def train_model(
     pipeline_out = Path(pipeline_path)
     pipeline_out.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(final_pipeline, pipeline_out)
+    pipeline_sha256 = hashlib.sha256(pipeline_out.read_bytes()).hexdigest()
 
     metadata = {
         "target_disease": "10-Year Coronary Heart Disease (TenYearCHD)",
@@ -299,6 +301,7 @@ def train_model(
             ),
         },
         "clinically_validated": False,
+        "pipeline_sha256": pipeline_sha256,
         "disclaimer": CLINICAL_DISCLAIMER,
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
     }

@@ -11,6 +11,7 @@ const app = require('../server');
 const User = require('../models/User');
 const PatientProfile = require('../models/PatientProfile');
 const MedicalRecord = require('../models/MedicalRecord');
+const RiskAssessment = require('../models/RiskAssessment');
 const {
   createRecord,
   getRecords,
@@ -829,6 +830,7 @@ describe('HTTP Multipart Upload, Patient Context Validation, Temp File Cleanup &
   it('aggregates prescription, lab report, and medication counts per patientProfileId for both self and non-self profiles', async () => {
     const origReadyDesc = Object.getOwnPropertyDescriptor(mongoose.connection, 'readyState');
     const origFind = MedicalRecord.find;
+    const origRiskFind = RiskAssessment.find;
     const findFilters = [];
 
     const ownerId = '673cf9010000000000000001';
@@ -893,6 +895,16 @@ describe('HTTP Multipart Upload, Patient Context Validation, Temp File Cleanup &
       };
     };
 
+    RiskAssessment.find = () => ({
+      sort: () => ({
+        limit: () => ({
+          select: () => ({
+            lean: async () => []
+          })
+        })
+      })
+    });
+
     try {
       const johnReqRes = mockReqRes({
         user: { _id: ownerId, name: 'John', email: 'john@example.com' },
@@ -934,6 +946,7 @@ describe('HTTP Multipart Upload, Patient Context Validation, Temp File Cleanup &
       assert.strictEqual(priyaReqRes.res.jsonData.data.recentRecords[0].title, 'Priya Thyroid Panel');
     } finally {
       MedicalRecord.find = origFind;
+      RiskAssessment.find = origRiskFind;
       if (origReadyDesc) {
         Object.defineProperty(mongoose.connection, 'readyState', origReadyDesc);
       } else {
@@ -941,5 +954,196 @@ describe('HTTP Multipart Upload, Patient Context Validation, Temp File Cleanup &
       }
     }
     assert.strictEqual(mongoose.connection.readyState, 0);
+  });
+
+  it('SEC-10: refuses local-disk fallback with 503 and unlinks upload in production when GridFS is unavailable', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevRender = process.env.RENDER;
+    const origCreate = MedicalRecord.create;
+
+    const ownerId = '673cf9010000000000000001';
+    const profileId = '673cf9010000000000000011';
+    let createCalls = 0;
+
+    MedicalRecord.create = async (doc) => {
+      createCalls += 1;
+      return doc;
+    };
+
+    try {
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+
+      // 1. Production mode rejects fallback with 503 and deletes temporary upload
+      process.env.NODE_ENV = 'production';
+      delete process.env.RENDER;
+      const prodFilename = `sec10-prod-${Date.now()}.pdf`;
+      const prodTempPath = path.join(UPLOADS_DIR, prodFilename);
+      await fs.promises.writeFile(prodTempPath, Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'));
+      tempFiles.push(prodTempPath);
+
+      const prodReqRes = mockReqRes({
+        user: { _id: ownerId },
+        accountOwnerId: ownerId,
+        patientProfile: { _id: profileId, accountOwnerId: ownerId, isActive: true },
+        body: {
+          patientProfileId: profileId,
+          recordType: 'prescription',
+          title: 'Prod GridFS Failure Check',
+          recordDate: '2026-11-20'
+        },
+        file: {
+          filename: prodFilename,
+          originalname: 'prescription.pdf',
+          mimetype: 'application/pdf',
+          size: 32,
+          path: prodTempPath
+        }
+      });
+
+      await createRecord(prodReqRes.req, prodReqRes.res);
+      assert.strictEqual(prodReqRes.res.statusCode, 503);
+      assert.strictEqual(prodReqRes.res.jsonData.success, false);
+      assert.strictEqual(
+        prodReqRes.res.jsonData.message,
+        'Document storage service is temporarily unavailable'
+      );
+      assert.strictEqual(createCalls, 0);
+      assert.strictEqual(fs.existsSync(prodTempPath), false);
+
+      // 2. Non-production preserves local disk fallback
+      process.env.NODE_ENV = 'test';
+      const devFilename = `sec10-dev-${Date.now()}.pdf`;
+      const devTempPath = path.join(UPLOADS_DIR, devFilename);
+      await fs.promises.writeFile(devTempPath, Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'));
+      tempFiles.push(devTempPath);
+
+      const devReqRes = mockReqRes({
+        user: { _id: ownerId },
+        accountOwnerId: ownerId,
+        patientProfile: { _id: profileId, accountOwnerId: ownerId, isActive: true },
+        body: {
+          patientProfileId: profileId,
+          recordType: 'prescription',
+          title: 'Dev Fallback Check',
+          recordDate: '2026-11-20'
+        },
+        file: {
+          filename: devFilename,
+          originalname: 'prescription.pdf',
+          mimetype: 'application/pdf',
+          size: 32,
+          path: devTempPath
+        }
+      });
+
+      await createRecord(devReqRes.req, devReqRes.res);
+      assert.strictEqual(devReqRes.res.statusCode, 201);
+      assert.strictEqual(createCalls, 1);
+      assert.strictEqual(fs.existsSync(devTempPath), true);
+    } finally {
+      MedicalRecord.create = origCreate;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevRender === undefined) delete process.env.RENDER;
+      else process.env.RENDER = prevRender;
+    }
+  });
+
+  it('SEC-13: sanitizes multipart form fields AFTER multer parsing on POST /api/records while preserving valid uploads', async () => {
+    const prevSecret = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = 'member2_test_jwt_secret_key_with_32_plus_characters';
+
+    const origFindUser = User.findById;
+    const origFindProfile = PatientProfile.findOne;
+    const origCreate = MedicalRecord.create;
+
+    const ownerId = '673cf9010000000000000001';
+    const profileId = '673cf9010000000000000011';
+    const createdDocs = [];
+
+    User.findById = () => ({
+      select: async () => ({
+        _id: ownerId,
+        name: 'John',
+        email: 'john@example.com',
+        isActive: true,
+        tokenVersion: 0
+      })
+    });
+    PatientProfile.findOne = async (filter) => {
+      if (String(filter._id) === profileId && String(filter.accountOwnerId) === ownerId) {
+        return { _id: profileId, accountOwnerId: ownerId, name: 'John', relationship: 'self', isActive: true };
+      }
+      return null;
+    };
+    MedicalRecord.create = async (doc) => {
+      createdDocs.push(doc);
+      return doc;
+    };
+
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const { port } = server.address();
+
+    try {
+      const token = jwt.sign({ tokenVersion: 0 }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
+        issuer: 'smart-prescription-api',
+        subject: ownerId
+      });
+
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+      const initialFiles = new Set(fs.readdirSync(UPLOADS_DIR));
+
+      // 1. Injected operator key inside patientProfileId[$ne] must be stripped by post-multer sanitizer
+      const operatorInjected = await sendMultipart({
+        port,
+        token,
+        fields: {
+          'patientProfileId[$ne]': profileId,
+          recordType: 'prescription',
+          title: 'Operator Injection Test',
+          recordDate: '2026-11-20'
+        }
+      });
+      assert.strictEqual(operatorInjected.status, 400);
+      assert.strictEqual(operatorInjected.body.message, 'Invalid patient profile ID');
+
+      // 2. Valid upload with extra dangerous multipart keys succeeds while stripping unsafe keys from req.body
+      const validRes = await sendMultipart({
+        port,
+        token,
+        fields: {
+          patientProfileId: profileId,
+          recordType: 'prescription',
+          title: 'Clean Sanitized Prescription',
+          recordDate: '2026-11-20',
+          disease: 'Hypertension',
+          '$where': 'malicious_expr()',
+          'user.role': 'admin'
+        },
+        file: {
+          name: 'sanitized.pdf',
+          mime: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+        }
+      });
+      assert.strictEqual(validRes.status, 201);
+      assert.strictEqual(createdDocs.length, 1);
+      assert.strictEqual(createdDocs[0].title, 'Clean Sanitized Prescription');
+
+      for (const f of fs.readdirSync(UPLOADS_DIR)) {
+        if (!initialFiles.has(f)) {
+          await safeUnlinkUpload(f);
+        }
+      }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      User.findById = origFindUser;
+      PatientProfile.findOne = origFindProfile;
+      MedicalRecord.create = origCreate;
+      if (prevSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = prevSecret;
+    }
   });
 });

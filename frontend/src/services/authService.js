@@ -64,9 +64,19 @@ export const authService = {
   },
 
   logout: () => {
+    const token = localStorage.getItem('token');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('selectedPatientProfileId');
+    if (token && typeof api?.post === 'function') {
+      Promise.resolve(
+        api.post(
+          '/auth/logout',
+          {},
+          { headers: { Authorization: `Bearer ${token}` } }
+        )
+      ).catch(() => {});
+    }
   },
 
   getCurrentUser: () => {

@@ -1,26 +1,51 @@
 # FastAPI ML Service API Documentation (Module 4 — Task 5)
 
-**Service Base URL:** `http://localhost:8000`  
-**OpenAPI Interactive Docs:** `http://localhost:8000/docs`  
+**Service Base URL:** `http://localhost:8000`
+**OpenAPI Interactive Docs:** Disabled by default (`/docs`, `/redoc`, `/openapi.json` are disabled in production; set `ENABLE_ML_DOCS=true` only in local non-production dev).
 **Boundary:** Stateless inference service. It loads the serialized Scikit-learn pipeline (`ml-service/models/chd_risk_pipeline.joblib`) once on startup and never retrains per request or queries MongoDB directly.
 
 > **Clinical Disclaimer:** Predictions come from a Logistic Regression model trained on the Framingham educational/teaching extract (`4,240` records) for **10-Year Coronary Heart Disease (`TenYearCHD`)** risk. The model is **not clinically validated** and must not be used for diagnosis or prescribing.
 
 ---
 
-## 1. `GET /` — Health Check
+## Authentication & Security Boundary
 
-Returns service status and whether the trained model artifact is loaded.
+All clinical/model endpoints require backend-to-backend shared-secret authentication using the HTTP header:
+
+- **Header:** `X-ML-Service-Secret: <ML_SERVICE_SECRET>`
+- **Constant-time check:** Verified using `secrets.compare_digest`. Missing, empty, or invalid secrets return `401 Unauthorized` (or `503 Service Unavailable` if server secret configuration is absent in non-production).
+- **Protected Endpoints:** `GET /model-info`, `POST /predict`, `POST /lab-recommendations`, `GET /monitoring-roadmap/config`, `POST /monitoring-roadmap`.
+- **Unauthenticated Health Probe:** `GET /` and `GET /health` only, returning minimal `{ "service": "ml-service", "status": "online" }` without model metadata, filesystem paths, or environment variables.
+- **Resource Limits:** 16 KB maximum request payload (`413`), sliding-window per-client rate limiting (`429`), and bounded concurrent prediction execution (`503` with `Retry-After` if saturated).
+
+### Generating & Configuring `ML_SERVICE_SECRET` (Render Deployment)
+
+Generate a cryptographically strong random 64-character hex secret (never commit it to Git and never expose it to React / `REACT_APP_*`):
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+# or with Node.js:
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+The **exact same `ML_SERVICE_SECRET` value** must be added to both Render services:
+1. **Backend Render Web Service (`backend/`):** Render Dashboard -> Service -> **Environment** -> Add `ML_SERVICE_SECRET`, `ML_SERVICE_URL=https://<ml-service>.onrender.com`, and `NODE_ENV=production`.
+2. **ML Render Web Service (`ml-service/`):** Render Dashboard -> Service -> **Environment** -> Add `ML_SERVICE_SECRET` and `ENVIRONMENT=production` (start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`, health-check path: `/health` or `/`).
+
+Both services fail startup safely in production if `ML_SERVICE_SECRET` is missing, empty, or an insecure placeholder.
+
+---
+
+## 1. `GET /` and `GET /health` — Minimal Health Check
+
+Unauthenticated readiness endpoint compatible with Render health checks. Does not expose model metadata, features, filesystem paths, or environment details.
 
 ### Response (`200 OK`)
 
 ```json
 {
   "service": "ml-service",
-  "status": "online",
-  "modelLoaded": true,
-  "selectedModel": "Logistic Regression",
-  "clinicallyValidated": false
+  "status": "online"
 }
 ```
 

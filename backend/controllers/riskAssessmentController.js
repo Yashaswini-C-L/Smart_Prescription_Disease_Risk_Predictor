@@ -1,6 +1,10 @@
+const mongoose = require('mongoose');
 const MedicalRecord = require('../models/MedicalRecord');
 const RiskAssessment = require('../models/RiskAssessment');
-const { ACCOUNT_CASCADE_CLEANUP_HANDLERS } = require('./authController');
+const {
+  ACCOUNT_CASCADE_CLEANUP_HANDLERS,
+  registerAccountCascadeCleanupHandler
+} = require('./authController');
 const { predictDiseaseRisk, MlServiceError } = require('../services/mlServiceClient');
 const {
   extractTimelineContext,
@@ -12,13 +16,19 @@ const ALLOWED_GENDERS = new Set(['male', 'female', 'other']);
 const ASSESSMENT_DISCLAIMER =
   'Combined results include clinical-guideline preventive flags from your saved Medical Timeline and (when vitals are supplied) a non-clinically-validated Framingham 10-year CHD ML estimate. Outputs are informational only and subject to healthcare professional review.';
 
+const nativeRiskAssessmentDeleteMany = RiskAssessment.deleteMany;
+
 const cleanupRiskAssessmentsForAccount = async ({ userId, session }) => {
+  if (
+    mongoose.connection?.readyState !== 1 &&
+    RiskAssessment.deleteMany === nativeRiskAssessmentDeleteMany
+  ) {
+    return;
+  }
   await RiskAssessment.deleteMany({ accountOwnerId: userId }, { session });
 };
 
-if (!ACCOUNT_CASCADE_CLEANUP_HANDLERS.includes(cleanupRiskAssessmentsForAccount)) {
-  ACCOUNT_CASCADE_CLEANUP_HANDLERS.push(cleanupRiskAssessmentsForAccount);
-}
+registerAccountCascadeCleanupHandler(cleanupRiskAssessmentsForAccount);
 
 const computeAgeFromDob = (dob) => {
   if (!dob) return null;

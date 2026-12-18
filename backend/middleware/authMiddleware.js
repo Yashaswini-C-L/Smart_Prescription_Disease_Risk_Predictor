@@ -4,12 +4,35 @@ const { getJwtSecret, JWT_CONFIG } = require('../config/jwtConfig');
 
 // Strict 24-character hexadecimal regex for MongoDB ObjectId validation
 const OBJECT_ID_HEX_REGEX = /^[a-fA-F0-9]{24}$/;
+const AUTH_COOKIE_NAME = 'sp_auth_token';
+
+const extractCookieToken = (cookieHeader) => {
+  if (!cookieHeader || typeof cookieHeader !== 'string') {
+    return null;
+  }
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const eqIndex = pair.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = pair.slice(0, eqIndex).trim();
+    if (key !== AUTH_COOKIE_NAME) continue;
+    const rawValue = pair.slice(eqIndex + 1).trim();
+    if (!rawValue) return null;
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+  return null;
+};
 
 /**
  * Authentication Protection Middleware
- * Verifies JWT tokens using strictly matching HS256 algorithm and issuer,
- * validates the subject claim as a strict 24-character hexadecimal MongoDB ObjectId,
- * and distinguishes JWT errors (401) from database lookup errors (forwarded to centralized error handler).
+ * Verifies JWT tokens (from Authorization Bearer header or HttpOnly sp_auth_token cookie)
+ * using strictly matching HS256 algorithm and issuer, validates the subject claim as a
+ * strict 24-character hexadecimal MongoDB ObjectId, and distinguishes JWT errors (401)
+ * from database lookup errors (forwarded to centralized error handler).
  */
 const protect = async (req, res, next) => {
   let token;
@@ -20,6 +43,10 @@ const protect = async (req, res, next) => {
     if (parts.length === 2 && parts[0] === 'Bearer' && parts[1]) {
       token = parts[1];
     }
+  }
+
+  if (!token) {
+    token = extractCookieToken(req.headers?.cookie);
   }
 
   if (!token) {
@@ -134,4 +161,4 @@ const protect = async (req, res, next) => {
   }
 };
 
-module.exports = { protect };
+module.exports = { protect, AUTH_COOKIE_NAME, extractCookieToken };

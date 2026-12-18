@@ -96,21 +96,33 @@ const validateFileMagicBytes = async (filePath, mimeType) => {
 
 /**
  * Safely deletes an uploaded file inside UPLOADS_DIR without allowing path traversal.
+ * Returns a structured cleanup status for post-commit cascade tracking.
  */
 const safeUnlinkUpload = async (storageKey) => {
-  if (!storageKey || typeof storageKey !== 'string') return;
+  if (!storageKey || typeof storageKey !== 'string') {
+    return { status: 'skipped' };
+  }
   const basename = path.basename(storageKey);
-  if (!basename || basename === '.' || basename === '..') return;
+  if (!basename || basename === '.' || basename === '..') {
+    return { status: 'invalid' };
+  }
 
   const targetPath = path.resolve(UPLOADS_DIR, basename);
-  if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) return;
+  if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    return { status: 'invalid' };
+  }
 
   try {
     await fs.promises.unlink(targetPath);
+    return { status: 'deleted' };
   } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.error(`[Upload Cleanup Error] ${err.name || 'Error'}`);
+    if (err.code === 'ENOENT') {
+      return { status: 'missing' };
     }
+    const errorName = err?.name || 'Error';
+    const errorCode = err?.code ? String(err.code) : '';
+    console.error(`[Upload Cleanup Error] ${errorName}`);
+    return { status: 'failed', errorName, errorCode };
   }
 };
 

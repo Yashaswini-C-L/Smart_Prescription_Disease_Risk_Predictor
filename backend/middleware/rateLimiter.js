@@ -4,13 +4,24 @@
  * and denial-of-service attempts without introducing external dependencies.
  */
 
+const normalizeClientIp = (rawIp) => {
+  if (!rawIp || typeof rawIp !== 'string') {
+    return 'unknown';
+  }
+  const trimmed = rawIp.trim();
+  if (!trimmed) {
+    return 'unknown';
+  }
+  return trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+};
+
 const createRateLimiter = ({
   windowMs = 15 * 60 * 1000, // 15 minutes default
   max = 100,                  // max requests per windowMs
   message = 'Too many requests from this IP. Please try again later.',
-  // Use Express-resolved req.ip (respects app 'trust proxy' setting) or socket address;
+  // Use Express-resolved req.ip (respects app 'trust proxy' hop limit) or socket address;
   // never read raw unvalidated X-Forwarded-For headers directly to prevent spoofing.
-  keyGenerator = (req) => req.ip || req.socket?.remoteAddress || 'unknown'
+  keyGenerator = (req) => normalizeClientIp(req.ip || req.socket?.remoteAddress)
 }) => {
   const hits = new Map();
 

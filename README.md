@@ -86,9 +86,11 @@ The application uses a clinical, minimal aesthetic avoiding excessive animations
    Configure `backend/.env` privately (never commit `.env`):
    - `MONGODB_URI`: MongoDB connection string (local or team Atlas URI).
    - `JWT_SECRET`: Unique random secret of at least 32 characters (placeholder values are rejected at startup).
-   - `JWT_EXPIRES_IN`: Token lifetime (default `7d`).
+   - `JWT_EXPIRES_IN`: Token lifetime (default `1d`).
    - `PORT`: Backend HTTP port (default `5000`).
    - `CLIENT_URL`: Allowed frontend origin (default `http://localhost:3000`).
+   - `ML_SERVICE_URL`: FastAPI service base URL (default `http://localhost:8000`).
+   - `ML_SERVICE_SECRET`: Shared backend-to-ML authentication secret sent via `X-ML-Service-Secret` (must match the ML service; never expose to React/`REACT_APP_*`).
 3. Install dependencies:
    ```bash
    npm install
@@ -147,13 +149,32 @@ Automated DDI database tests require a local MongoDB instance and **must never t
    ```bash
    pip install -r requirements.txt
    ```
-4. Start the FastAPI server:
+4. Configure `ml-service/.env` privately from `ml-service/.env.example` (never commit `.env` or expose `ML_SERVICE_SECRET` to React/`REACT_APP_*`):
+   Generate a strong shared secret:
    ```bash
-   python main.py
-   # or
-   uvicorn main:app --reload --port 8000
+   python -c "import secrets; print(secrets.token_hex(32))"
    ```
-   *The ML service will run at `http://localhost:8000` with interactive docs at `http://localhost:8000/docs`*
+   Set the **same** `ML_SERVICE_SECRET` in both `backend/.env` and `ml-service/.env`.
+5. Start the FastAPI server:
+   ```bash
+   uvicorn main:app --port 8000
+   ```
+   *The ML service will run at `http://localhost:8000`. Only `GET /` and `GET /health` are unauthenticated for Render health checks; `GET /model-info`, `POST /predict`, `POST /lab-recommendations`, `GET /monitoring-roadmap/config`, and `POST /monitoring-roadmap` require the `X-ML-Service-Secret` header.*
+
+### Production Deployment on Render (`ML_SERVICE_SECRET`)
+- **Runtime (Node.js Engine Pinning):** Both `backend/package.json` and `frontend/package.json` pin `"engines": { "node": "22.x" }` (tested on Node.js `v22.14.0` LTS). Configure Render to use Node 22 LTS (via `engines.node` or Render's `NODE_VERSION` environment setting).
+- **Backend Render Service (`backend/`):** In Render Dashboard -> **Environment**, set `NODE_ENV=production`, `ML_SERVICE_URL=https://<ml-service>.onrender.com`, and `ML_SERVICE_SECRET=<generated-64-char-secret>`.
+- **ML Render Service (`ml-service/`):** In Render Dashboard -> **Environment**, set `ENVIRONMENT=production` and the **same** `ML_SERVICE_SECRET=<generated-64-char-secret>`. Use start command `uvicorn main:app --host 0.0.0.0 --port $PORT` and health check `/health` (or `/`). Both services fail startup safely in production if `ML_SERVICE_SECRET` is missing, empty, or a placeholder.
+
+### Production MongoDB Atlas Security Checklist
+- **Transport Encryption (TLS):** Always use a MongoDB Atlas SRV connection string (`mongodb+srv://...`) or explicitly set `tls=true` (with `retryWrites=true&w=majority`). Never disable TLS certificate verification (`tlsInsecure=true` / `tlsAllowInvalidCertificates=true`).
+- **Least-Privilege Database User:** Create a dedicated Atlas database user for the Render backend with `readWrite` permissions scoped **only** to the single production database (never `atlasAdmin`, `readWriteAnyDatabase`, or shared personal/dev credentials). Use separate Atlas databases/clusters for development, testing, and production.
+- **Network Access Allowlisting:** In Atlas Network Access, allowlist only Render's dedicated static outbound IP addresses (available on paid Render tiers) whenever possible. Avoid `0.0.0.0/0` in production environments handling sensitive health information; if dynamic egress forces broader CIDR rules temporarily, treat it as a compensated risk requiring strong unique credentials, TLS, and short credential rotation intervals.
+- **Credential Handling:** Store `MONGODB_URI` solely in Render's encrypted environment variables (`backend/.env` locally, gitignored). Application database connection logs (`backend/config/db.js`) emit only host/error metadata and never credentials or connection strings.
+
+### Authentication & Cookie Architecture Note
+- **Cross-Origin Firebase Hosting -> Render Tradeoff:** Because the React frontend on `*.web.app` / `*.firebaseapp.com` communicates cross-site with the backend on `*.onrender.com`, the backend issues a dual `HttpOnly` `sp_auth_token` cookie (`SameSite=None; Secure` in production) while preserving `Authorization: Bearer` compatibility (`1d` default expiry, server-side `tokenVersion` revocation on `POST /api/auth/logout`, and strict `Content-Security-Policy` blocking inline scripts).
+- **Path to Full `localStorage` Removal:** Completely eliminating `localStorage` JWT storage requires **both** (1) serving frontend and `/api/*` behind a **same-origin reverse proxy** (so `SameSite=Lax` / first-party cookies are not blocked by browser third-party cookie restrictions such as Safari ITP or Chrome 3PCD), and (2) implementing explicit **CSRF protection** (e.g., synchronizer/double-submit CSRF token validation on state-changing routes).
 
 ---
 

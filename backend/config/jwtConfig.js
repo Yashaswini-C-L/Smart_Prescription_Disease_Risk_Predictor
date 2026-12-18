@@ -69,7 +69,7 @@ const validateJwtConfig = () => {
 const JWT_CONFIG = {
   algorithm: 'HS256',
   issuer: 'smart-prescription-api',
-  expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+  expiresIn: process.env.JWT_EXPIRES_IN || '1d'
 };
 
 module.exports = {

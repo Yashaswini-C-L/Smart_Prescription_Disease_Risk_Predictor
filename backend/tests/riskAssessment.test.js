@@ -18,6 +18,16 @@ const {
   cleanupRiskAssessmentsForAccount
 } = require('../controllers/riskAssessmentController');
 const { getDashboardSummary } = require('../controllers/dashboardController');
+const {
+  ML_SECRET_HEADER,
+  validateMlServiceSecret,
+  validateMlServiceConfig
+} = require('../config/mlServiceConfig');
+const {
+  MlServiceError,
+  predictDiseaseRisk
+} = require('../services/mlServiceClient');
+const { startServer } = require('../server');
 
 const VALID_TEST_SECRET =
   'c9a8f2e1d7b6a5c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0';
@@ -452,6 +462,148 @@ describe('Module 4 Backend Integration: Medical Timeline Auto-Fetch, Secondary R
       PatientProfile.findOne = originalProfileFindOne;
       RiskAssessment.find = originalAssessmentFind;
       process.env.JWT_SECRET = originalEnvSecret;
+    }
+  });
+});
+
+describe('Module 4 Security: ML Service Shared-Secret Auth & Production Config', () => {
+  const EPHEMERAL_ML_SECRET = 'ephemeral_backend_ml_secret_test_only_1234567890abcdef';
+
+  it('rejects missing, empty, or placeholder ML_SERVICE_SECRET in production startup config', async () => {
+    const origNodeEnv = process.env.NODE_ENV;
+    const origRender = process.env.RENDER;
+    const origMlSecret = process.env.ML_SERVICE_SECRET;
+    const origJwtSecret = process.env.JWT_SECRET;
+    const origPort = process.env.PORT;
+
+    try {
+      assert.throws(
+        () => validateMlServiceSecret(undefined, { isProduction: true }),
+        /ML_SERVICE_SECRET environment variable is missing/
+      );
+      assert.throws(
+        () => validateMlServiceSecret('   ', { isProduction: true }),
+        /ML_SERVICE_SECRET environment variable is empty/
+      );
+      assert.throws(
+        () =>
+          validateMlServiceSecret('your_ml_service_secret_change_in_production', {
+            isProduction: true
+          }),
+        /insecure placeholder/
+      );
+
+      process.env.NODE_ENV = 'production';
+      process.env.JWT_SECRET = VALID_TEST_SECRET;
+      process.env.PORT = '0';
+      delete process.env.ML_SERVICE_SECRET;
+
+      let dbConnectCalled = false;
+      await assert.rejects(
+        () =>
+          startServer({
+            dbConnect: async () => {
+              dbConnectCalled = true;
+            }
+          }),
+        /ML_SERVICE_SECRET environment variable is missing/
+      );
+      assert.strictEqual(dbConnectCalled, false);
+
+      // Valid secret passes production validation
+      process.env.ML_SERVICE_SECRET = EPHEMERAL_ML_SECRET;
+      assert.deepStrictEqual(validateMlServiceConfig({ isProduction: true }), {
+        valid: true
+      });
+    } finally {
+      if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = origNodeEnv;
+      if (origRender === undefined) delete process.env.RENDER;
+      else process.env.RENDER = origRender;
+      if (origMlSecret === undefined) delete process.env.ML_SERVICE_SECRET;
+      else process.env.ML_SERVICE_SECRET = origMlSecret;
+      if (origJwtSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = origJwtSecret;
+      if (origPort === undefined) delete process.env.PORT;
+      else process.env.PORT = origPort;
+    }
+  });
+
+  it('sends X-ML-Service-Secret header on requests and fails safely when unconfigured or rejected', async () => {
+    const origMlSecret = process.env.ML_SERVICE_SECRET;
+    let receivedHeader = null;
+    let requestCount = 0;
+    let forcedStatus = 200;
+
+    const mockMlServer = http.createServer((req, res) => {
+      requestCount += 1;
+      receivedHeader = req.headers[ML_SECRET_HEADER.toLowerCase()] || null;
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        if (forcedStatus !== 200) {
+          res.writeHead(forcedStatus, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, message: 'Rejected by ML service' }));
+          return;
+        }
+        const parsed = JSON.parse(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            disease: '10-Year Coronary Heart Disease (TenYearCHD)',
+            probability: 0.2871,
+            riskScore: 28.71,
+            riskCategory: 'Moderate',
+            echoAge: parsed.age
+          })
+        );
+      });
+    });
+
+    await new Promise((resolve) => mockMlServer.listen(0, '127.0.0.1', resolve));
+    const { port } = mockMlServer.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Missing secret -> fails locally before making outbound request
+      delete process.env.ML_SERVICE_SECRET;
+      await assert.rejects(
+        () => predictDiseaseRisk({ age: 55, bmi: 28.4, systolicBp: 142, diastolicBp: 88 }, { baseUrl }),
+        (err) => err instanceof MlServiceError && err.statusCode === 500
+      );
+      assert.strictEqual(requestCount, 0);
+
+      // 2. Configured secret -> sends exact X-ML-Service-Secret header and preserves payload
+      process.env.ML_SERVICE_SECRET = EPHEMERAL_ML_SECRET;
+      const result = await predictDiseaseRisk(
+        { age: 55, bmi: 28.4, systolicBp: 142, diastolicBp: 88 },
+        { baseUrl }
+      );
+      assert.strictEqual(requestCount, 1);
+      assert.strictEqual(receivedHeader, EPHEMERAL_ML_SECRET);
+      assert.strictEqual(result.riskScore, 28.71);
+      assert.strictEqual(result.echoAge, 55);
+
+      // 3. Upstream 401/403 -> maps cleanly without leaking secret
+      forcedStatus = 401;
+      await assert.rejects(
+        () => predictDiseaseRisk({ age: 55 }, { baseUrl }),
+        (err) =>
+          err instanceof MlServiceError &&
+          err.statusCode === 502 &&
+          !err.message.includes(EPHEMERAL_ML_SECRET)
+      );
+
+      // 4. Upstream 429 -> maps to 503 temporary busy
+      forcedStatus = 429;
+      await assert.rejects(
+        () => predictDiseaseRisk({ age: 55 }, { baseUrl }),
+        (err) => err instanceof MlServiceError && err.statusCode === 503
+      );
+    } finally {
+      if (origMlSecret === undefined) delete process.env.ML_SERVICE_SECRET;
+      else process.env.ML_SERVICE_SECRET = origMlSecret;
+      await new Promise((resolve) => mockMlServer.close(resolve));
     }
   });
 });

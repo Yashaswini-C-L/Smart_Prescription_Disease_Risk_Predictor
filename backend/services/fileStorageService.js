@@ -65,23 +65,37 @@ const openGridFSFileStream = async (fileId) => {
 
 /**
  * Deletes a stored file from GridFS safely without throwing on already-removed entries.
+ * Returns a structured cleanup status for post-commit cascade tracking.
  */
 const deleteFileFromGridFS = async (fileId) => {
   const bucket = getGridFSBucket();
   if (!bucket || !fileId) {
-    return;
+    return { status: 'skipped' };
   }
 
+  let objectId;
   try {
-    const objectId =
+    objectId =
       fileId instanceof mongoose.Types.ObjectId
         ? fileId
         : new mongoose.Types.ObjectId(String(fileId));
+  } catch {
+    return { status: 'missing' };
+  }
+
+  try {
     await bucket.delete(objectId);
+    return { status: 'deleted' };
   } catch (err) {
-    if (!/FileNotFound/i.test(err?.message || '')) {
-      console.error(`[GridFS Cleanup Error] ${err?.name || 'Error'}`);
+    if (/FileNotFound/i.test(err?.message || '')) {
+      return { status: 'missing' };
     }
+    const errorName = err?.name || 'Error';
+    const errorCode = err?.code !== undefined ? String(err.code) : '';
+    console.error(
+      `[GridFS Cleanup Error] ${errorName}${errorCode ? ` (code: ${errorCode})` : ''}`
+    );
+    return { status: 'failed', errorName, errorCode };
   }
 };
 

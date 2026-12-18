@@ -12,10 +12,18 @@ const {
   openGridFSFileStream,
   deleteFileFromGridFS
 } = require('../services/fileStorageService');
+const { registerAccountCascadeCleanupHandler } = require('./authController');
+const { cleanupMedicalRecordsForAccount } = require('../services/recordCascadeCleanupService');
+
+registerAccountCascadeCleanupHandler(cleanupMedicalRecordsForAccount);
 
 const OBJECT_ID_HEX_REGEX = /^[a-fA-F0-9]{24}$/;
 const ALLOWED_RECORD_TYPES = new Set(['prescription', 'lab_report']);
 const ALLOWED_QUERY_TYPES = new Set(['all', 'prescription', 'lab_report']);
+
+const isProductionRuntime = () =>
+  process.env.NODE_ENV === 'production' ||
+  String(process.env.RENDER || '').trim().toLowerCase() === 'true';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -267,6 +275,12 @@ const createRecord = async (req, res) => {
 
       if (storedGridFsId) {
         await safeUnlinkUpload(uploadedFile.filename);
+      } else if (isProductionRuntime()) {
+        await safeUnlinkUpload(uploadedFile.filename);
+        return res.status(503).json({
+          success: false,
+          message: 'Document storage service is temporarily unavailable'
+        });
       } else {
         storageKey = uploadedFile.filename;
       }

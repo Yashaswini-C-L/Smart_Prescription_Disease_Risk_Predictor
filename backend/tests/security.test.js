@@ -21,8 +21,8 @@ const {
   methodFilter
 } = require('../middleware/securityMiddleware');
 const { createRateLimiter } = require('../middleware/rateLimiter');
-const { protect } = require('../middleware/authMiddleware');
-const { generateToken } = require('../controllers/authController');
+const { protect, AUTH_COOKIE_NAME, extractCookieToken } = require('../middleware/authMiddleware');
+const { generateToken, loginUser, registerUser, logoutUser } = require('../controllers/authController');
 const {
   validateJwtSecret,
   getJwtSecret,
@@ -1302,5 +1302,435 @@ describe('10. Bcrypt 72-Byte UTF-8 Password Limit & Unfabricated Dashboard State
     assert.deepStrictEqual(res.jsonData.data.riskTrend, []);
     assert.deepStrictEqual(res.jsonData.data.healthRoadmapSummary, []);
     assert.strictEqual(res.jsonData.data.roadmapStatus.available, false);
+  });
+});
+
+describe('11. SEC-03 Trust Proxy, SEC-05 Firebase Hosting & SEC-07 Multi-Origin CORS', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const http = require('node:http');
+  const express = require('express');
+  const {
+    configureTrustProxy,
+    resolveTrustProxySetting,
+    buildAllowedOrigins,
+    isOriginAllowed
+  } = require('../server');
+
+  it('SEC-03: sets trust proxy to 1 hop on Render/production, false locally, and rejects spoofed X-Forwarded-For bypass', async () => {
+    assert.strictEqual(
+      resolveTrustProxySetting({ nodeEnv: 'production', render: undefined, trustProxy: undefined }),
+      1
+    );
+    assert.strictEqual(
+      resolveTrustProxySetting({ nodeEnv: 'development', render: 'true', trustProxy: undefined }),
+      1
+    );
+    assert.strictEqual(
+      resolveTrustProxySetting({ nodeEnv: 'development', render: undefined, trustProxy: undefined }),
+      false
+    );
+    assert.throws(
+      () => resolveTrustProxySetting({ trustProxy: 'true' }),
+      /TRUST_PROXY must be/
+    );
+    assert.throws(
+      () => resolveTrustProxySetting({ trustProxy: '99' }),
+      /TRUST_PROXY must be/
+    );
+
+    // Simulate Express behind 1 Render reverse proxy hop: attacker prepends fake leftmost IP
+    // while Render appends authentic client IP as the right-most hop.
+    const proxyApp = express();
+    configureTrustProxy(proxyApp, { nodeEnv: 'production' });
+    assert.strictEqual(proxyApp.get('trust proxy'), 1);
+
+    const limiter = createRateLimiter({ windowMs: 60000, max: 2, message: 'Rate limited' });
+    proxyApp.get('/limited', limiter, (req, res) => {
+      res.status(200).json({ resolvedIp: req.ip });
+    });
+
+    const srv = proxyApp.listen(0, '127.0.0.1');
+    await new Promise((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address();
+
+    const hit = (xff) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: '/limited',
+            method: 'GET',
+            headers: xff ? { 'X-Forwarded-For': xff } : {}
+          },
+          (res) => {
+            let raw = '';
+            res.on('data', (c) => (raw += c));
+            res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(raw) }));
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    try {
+      const r1 = await hit('1.1.1.1, 198.51.100.42');
+      assert.strictEqual(r1.status, 200);
+      assert.strictEqual(r1.body.resolvedIp, '198.51.100.42');
+
+      const r2 = await hit('8.8.8.8, 198.51.100.42');
+      assert.strictEqual(r2.status, 200);
+
+      // Same real client IP with another spoofed leftmost header is blocked (429)
+      const r3 = await hit('9.9.9.9, 198.51.100.42');
+      assert.strictEqual(r3.status, 429);
+
+      // Different real client IP behind Render proxy gets its own bucket (not collapsed to proxy IP!)
+      const r4 = await hit('9.9.9.9, 203.0.113.88');
+      assert.strictEqual(r4.status, 200);
+      assert.strictEqual(r4.body.resolvedIp, '203.0.113.88');
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
+  });
+
+  it('SEC-07: allows Firebase web.app and firebaseapp.com origins, rejects Origin: null and untrusted origins, preserves no-origin health checks', async () => {
+    const allowed = buildAllowedOrigins({
+      clientUrl: 'https://smartprescription-acf24.web.app',
+      nodeEnv: 'production'
+    });
+    assert.ok(allowed.has('https://smartprescription-acf24.web.app'));
+    assert.ok(allowed.has('https://smartprescription-acf24.firebaseapp.com'));
+    assert.strictEqual(isOriginAllowed('null', allowed), false);
+    assert.strictEqual(isOriginAllowed('https://evil.example', allowed), false);
+    assert.strictEqual(isOriginAllowed(undefined, allowed), true);
+
+    const origClientUrl = process.env.CLIENT_URL;
+    const origExtra = process.env.CORS_ALLOWED_ORIGINS;
+    process.env.CLIENT_URL = 'https://smartprescription-acf24.web.app';
+    delete process.env.CORS_ALLOWED_ORIGINS;
+
+    const app = require('../server');
+    const srv = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address();
+
+    const makeReq = (originHeader) =>
+      new Promise((resolve, reject) => {
+        const headers = originHeader !== undefined ? { Origin: originHeader } : {};
+        const req = http.request(
+          { hostname: '127.0.0.1', port, path: '/api/health', method: 'GET', headers },
+          (res) => {
+            let raw = '';
+            res.on('data', (c) => (raw += c));
+            res.on('end', () =>
+              resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(raw) })
+            );
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    try {
+      const webAppRes = await makeReq('https://smartprescription-acf24.web.app');
+      assert.strictEqual(webAppRes.status, 200);
+      assert.strictEqual(
+        webAppRes.headers['access-control-allow-origin'],
+        'https://smartprescription-acf24.web.app'
+      );
+
+      const fbAppRes = await makeReq('https://smartprescription-acf24.firebaseapp.com');
+      assert.strictEqual(fbAppRes.status, 200);
+      assert.strictEqual(
+        fbAppRes.headers['access-control-allow-origin'],
+        'https://smartprescription-acf24.firebaseapp.com'
+      );
+
+      const nullOriginRes = await makeReq('null');
+      assert.strictEqual(nullOriginRes.status, 403);
+      assert.strictEqual(nullOriginRes.body.message, 'CORS request rejected');
+
+      const untrustedRes = await makeReq('https://evil-attacker.example.com');
+      assert.strictEqual(untrustedRes.status, 403);
+
+      const noOriginRes = await makeReq(undefined);
+      assert.strictEqual(noOriginRes.status, 200);
+      assert.strictEqual(noOriginRes.body.success, true);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+      if (origClientUrl === undefined) delete process.env.CLIENT_URL;
+      else process.env.CLIENT_URL = origClientUrl;
+      if (origExtra === undefined) delete process.env.CORS_ALLOWED_ORIGINS;
+      else process.env.CORS_ALLOWED_ORIGINS = origExtra;
+    }
+  });
+
+  it('SEC-05: root firebase.json serves frontend/build, ignores source maps, and preserves SPA rewrites', () => {
+    const firebaseConfigPath = path.resolve(__dirname, '../../firebase.json');
+    const config = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
+    assert.strictEqual(config.hosting.public, 'frontend/build');
+    assert.ok(config.hosting.ignore.includes('**/*.map'));
+    assert.ok(
+      config.hosting.rewrites.some(
+        (rule) => rule.source === '**' && rule.destination === '/index.html'
+      )
+    );
+  });
+
+  it('SEC-08: HttpOnly auth cookie fallback, 1d default JWT expiry, and server-side logout revocation', async () => {
+    process.env.JWT_SECRET = VALID_TEST_SECRET;
+    assert.strictEqual(JWT_CONFIG.expiresIn, '1d');
+
+    const userId = '673cf9010000000000000009';
+    const token = generateToken(userId, 0);
+
+    // 1. Cookie parser extracts AUTH_COOKIE_NAME cleanly
+    assert.strictEqual(
+      extractCookieToken(`other=1; ${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; theme=dark`),
+      token
+    );
+    assert.strictEqual(extractCookieToken('other=1; theme=dark'), null);
+
+    const origFindById = User.findById;
+    const origFindOneAndUpdate = User.findOneAndUpdate;
+    let activeVersion = 0;
+
+    User.findById = (id) => ({
+      select: async () => ({
+        _id: id,
+        name: 'Cookie Test User',
+        email: 'cookie@example.com',
+        isActive: true,
+        tokenVersion: activeVersion
+      })
+    });
+    User.findOneAndUpdate = async (filter, update) => {
+      if (String(filter._id) === userId && update?.$inc?.tokenVersion) {
+        activeVersion += update.$inc.tokenVersion;
+      }
+      return { _id: userId, tokenVersion: activeVersion };
+    };
+
+    try {
+      // 2. protect accepts valid HttpOnly auth cookie when Authorization header is absent
+      const cookieAuth = mockReqRes({
+        headers: { cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}` }
+      });
+      await protect(cookieAuth.req, cookieAuth.res, cookieAuth.next);
+      assert.strictEqual(cookieAuth.getNextCalled(), true);
+      assert.strictEqual(String(cookieAuth.req.user._id), userId);
+
+      // 3. logoutUser increments tokenVersion server-side and clears auth cookie
+      const logoutReqRes = mockReqRes({
+        user: { _id: userId },
+        headers: {}
+      });
+      await logoutUser(logoutReqRes.req, logoutReqRes.res);
+      assert.strictEqual(logoutReqRes.res.statusCode, 200);
+      assert.strictEqual(logoutReqRes.res.jsonData.success, true);
+      assert.strictEqual(activeVersion, 1);
+      const clearedHeader = String(
+        logoutReqRes.res.headers['set-cookie'] || logoutReqRes.res.headers['Set-Cookie'] || ''
+      );
+      assert.ok(clearedHeader.includes(`${AUTH_COOKIE_NAME}=;`));
+      assert.ok(clearedHeader.includes('HttpOnly'));
+      assert.ok(clearedHeader.includes('Max-Age=0'));
+
+      // 4. Previously issued JWT / cookie is rejected after logout tokenVersion increment
+      const revokedAuth = mockReqRes({
+        headers: { cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}` }
+      });
+      await protect(revokedAuth.req, revokedAuth.res, revokedAuth.next);
+      assert.strictEqual(revokedAuth.getNextCalled(), false);
+      assert.strictEqual(revokedAuth.res.statusCode, 401);
+      assert.strictEqual(
+        revokedAuth.res.jsonData.message,
+        'Session has been invalidated, please log in again'
+      );
+    } finally {
+      User.findById = origFindById;
+      User.findOneAndUpdate = origFindOneAndUpdate;
+    }
+
+    // 5. Production CSP blocks inline scripts and Firebase Hosting sets CSP on HTML
+    const firebaseConfig = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../firebase.json'), 'utf8')
+    );
+    const headerRules = firebaseConfig.hosting?.headers || [];
+    const cspRule = headerRules.find((r) =>
+      (r.headers || []).some((h) => h.key === 'Content-Security-Policy')
+    );
+    assert.ok(cspRule, 'Expected Content-Security-Policy header rule in firebase.json');
+    const cspValue = cspRule.headers.find((h) => h.key === 'Content-Security-Policy').value;
+    assert.ok(cspValue.includes("script-src 'self'"));
+    assert.ok(!cspValue.includes("script-src 'self' 'unsafe-inline'"));
+  });
+
+  it('SEC-15: logout revokes both Bearer and cookie sessions, handles expired/invalid tokens safely, and preserves family-profile isolation', async () => {
+    process.env.JWT_SECRET = VALID_TEST_SECRET;
+
+    const ownerId = '673cf9010000000000000077';
+    const selfProfileId = '673cf9010000000000000078';
+    const childProfileId = '673cf9010000000000000079';
+    let activeVersion = 0;
+
+    const origFindById = User.findById;
+    const origFindOneAndUpdate = User.findOneAndUpdate;
+    const origPatientFind = PatientProfile.find;
+
+    User.findById = (id) => ({
+      select: async () => ({
+        _id: id,
+        name: 'Session Owner',
+        email: 'owner@example.com',
+        isActive: true,
+        tokenVersion: activeVersion
+      })
+    });
+    User.findOneAndUpdate = async (filter, update) => {
+      if (String(filter?._id) !== ownerId || !update?.$inc?.tokenVersion) {
+        return null;
+      }
+      // Enforce optimistic version filter so replayed revoked tokens cannot bump active sessions
+      if (Array.isArray(filter.$or)) {
+        const matchesVersion = filter.$or.some(
+          (clause) =>
+            clause.tokenVersion === activeVersion ||
+            (activeVersion === 0 && clause.tokenVersion?.$exists === false)
+        );
+        if (!matchesVersion) return null;
+      }
+      activeVersion += update.$inc.tokenVersion;
+      return { _id: ownerId, tokenVersion: activeVersion };
+    };
+    PatientProfile.find = async (filter) => {
+      if (String(filter.accountOwnerId) !== ownerId || filter.isActive !== true) return [];
+      return [
+        { _id: selfProfileId, accountOwnerId: ownerId, name: 'Session Owner', relationship: 'self', isActive: true },
+        { _id: childProfileId, accountOwnerId: ownerId, name: 'Aarav', relationship: 'child', isActive: true }
+      ];
+    };
+
+    const app = require('../server');
+    const srv = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => srv.once('listening', resolve));
+    const { port } = srv.address();
+
+    const httpJson = (method, reqPath, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          { hostname: '127.0.0.1', port, path: reqPath, method, headers },
+          (res) => {
+            let raw = '';
+            res.on('data', (c) => (raw += c));
+            res.on('end', () => {
+              let body = null;
+              try {
+                body = raw ? JSON.parse(raw) : null;
+              } catch {
+                body = raw;
+              }
+              resolve({ status: res.statusCode, headers: res.headers, body });
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    try {
+      // 1. Active token v0 works before logout
+      const tokenV0 = generateToken(ownerId, 0);
+      const beforeLogout = await httpJson('GET', '/api/patients', {
+        Authorization: `Bearer ${tokenV0}`
+      });
+      assert.strictEqual(beforeLogout.status, 200);
+      assert.strictEqual(beforeLogout.body.data.patients.length, 2);
+
+      // 2. Logout via Bearer token increments tokenVersion -> 1 and clears cookie
+      const logoutBearer = await httpJson('POST', '/api/auth/logout', {
+        Authorization: `Bearer ${tokenV0}`
+      });
+      assert.strictEqual(logoutBearer.status, 200);
+      assert.strictEqual(activeVersion, 1);
+      assert.ok(String(logoutBearer.headers['set-cookie'] || '').includes(`${AUTH_COOKIE_NAME}=;`));
+
+      // Both Bearer and Cookie using old tokenV0 are now rejected on protected & family routes
+      const rejectedBearer = await httpJson('GET', '/api/patients', {
+        Authorization: `Bearer ${tokenV0}`
+      });
+      assert.strictEqual(rejectedBearer.status, 401);
+
+      const rejectedCookie = await httpJson('GET', '/api/auth/profile', {
+        Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(tokenV0)}`
+      });
+      assert.strictEqual(rejectedCookie.status, 401);
+
+      // 3. Logout via HttpOnly cookie alone increments tokenVersion -> 2
+      const tokenV1 = generateToken(ownerId, 1);
+      const logoutCookie = await httpJson('POST', '/api/auth/logout', {
+        Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(tokenV1)}`
+      });
+      assert.strictEqual(logoutCookie.status, 200);
+      assert.strictEqual(activeVersion, 2);
+
+      const rejectedV1Bearer = await httpJson('GET', '/api/auth/profile', {
+        Authorization: `Bearer ${tokenV1}`
+      });
+      assert.strictEqual(rejectedV1Bearer.status, 401);
+
+      // 4. Expired validly-signed token v2 still logs out with 200, clears cookie, and bumps -> 3
+      const expiredTokenV2 = jwt.sign(
+        { tokenVersion: 2 },
+        VALID_TEST_SECRET,
+        {
+          algorithm: 'HS256',
+          issuer: JWT_CONFIG.issuer,
+          subject: ownerId,
+          expiresIn: -60
+        }
+      );
+      const logoutExpired = await httpJson('POST', '/api/auth/logout', {
+        Authorization: `Bearer ${expiredTokenV2}`
+      });
+      assert.strictEqual(logoutExpired.status, 200);
+      assert.strictEqual(activeVersion, 3);
+      assert.ok(String(logoutExpired.headers['set-cookie'] || '').includes('Max-Age=0'));
+
+      // 5. Replayed revoked token, invalid/forged token, and missing token return 200 without bumping activeVersion (stays 3)
+      const forgedToken = jwt.sign(
+        { tokenVersion: 3 },
+        'wrong_secret_key_that_cannot_verify_token_1234567890',
+        { algorithm: 'HS256', issuer: JWT_CONFIG.issuer, subject: ownerId }
+      );
+      for (const headers of [
+        { Authorization: `Bearer ${tokenV0}` },
+        { Authorization: `Bearer not-a-valid-jwt` },
+        { Authorization: `Bearer ${forgedToken}` },
+        {}
+      ]) {
+        const res = await httpJson('POST', '/api/auth/logout', headers);
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(res.body.success, true);
+        assert.ok(String(res.headers['set-cookie'] || '').includes('Max-Age=0'));
+      }
+      assert.strictEqual(activeVersion, 3);
+
+      // 6. Fresh token after re-login works seamlessly with family profiles
+      const freshTokenV3 = generateToken(ownerId, 3);
+      const afterRelogin = await httpJson('GET', '/api/patients', {
+        Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(freshTokenV3)}`
+      });
+      assert.strictEqual(afterRelogin.status, 200);
+      assert.strictEqual(afterRelogin.body.data.patients.length, 2);
+      assert.strictEqual(String(afterRelogin.body.data.patients[1]._id), childProfileId);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+      User.findById = origFindById;
+      User.findOneAndUpdate = origFindOneAndUpdate;
+      PatientProfile.find = origPatientFind;
+    }
   });
 });

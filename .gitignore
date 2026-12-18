@@ -43,6 +43,7 @@ ml-service/.venv/
 *.h5
 *.onnx
 ml-service/models/*.joblib
+!ml-service/models/chd_risk_pipeline.joblib
 ml-service/models/*.pkl
 
 # Editor directories and files
@@ -74,3 +75,10 @@ ml-service/dataset/*
 # Uploaded medical documents
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Firebase local CLI cache & credential patterns
+.firebase/
+*.pem
+*.key
+*serviceAccount*.json
+*firebase-adminsdk*.json

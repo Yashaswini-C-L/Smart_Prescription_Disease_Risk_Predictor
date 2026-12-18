@@ -134,6 +134,7 @@
     "note": "Calibrated probability tiers reflecting 15.18% baseline 10-year CHD incidence; not clinically validated."
   },
   "clinically_validated": false,
+  "pipeline_sha256": "2ed212463db7520191a97e545b4b32692dca272719d5a8702c9cb5322e349baf",
   "disclaimer": "This model was trained on the Framingham educational/teaching dataset and is NOT clinically validated. Outputs are statistical estimates for academic demonstration and healthcare-professional discussion only, not a medical diagnosis.",
   "trained_at_utc": "2026-12-18T14:01:32.845815+00:00"
 }
