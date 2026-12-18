@@ -1,11 +1,44 @@
 const mongoose = require("mongoose");
 const MedicalRecord = require("../models/MedicalRecord");
+const RiskAssessment = require("../models/RiskAssessment");
 
 const nativeMedicalRecordFind = MedicalRecord.find;
+const nativeRiskAssessmentFind = RiskAssessment.find;
 
 const shouldQueryMedicalRecords = () =>
   mongoose.connection?.readyState === 1 ||
   MedicalRecord.find !== nativeMedicalRecordFind;
+
+const shouldQueryRiskAssessments = () =>
+  mongoose.connection?.readyState === 1 ||
+  RiskAssessment.find !== nativeRiskAssessmentFind;
+
+const buildRoadmapSummaryItems = (assessment) => {
+  if (!assessment) return [];
+  if (
+    Array.isArray(assessment.roadmapMilestones) &&
+    assessment.roadmapMilestones.length > 0
+  ) {
+    return assessment.roadmapMilestones.map((item) => ({
+      interval: item.interval,
+      title: item.title || "",
+      task: item.task,
+      status: item.status || "Subject to Clinician Review",
+    }));
+  }
+
+  const roadmap = assessment.roadmap || {};
+  const entries = [
+    { interval: "3-Month", task: roadmap.threeMonth },
+    { interval: "6-Month", task: roadmap.sixMonth },
+    { interval: "1-Year", task: roadmap.oneYear },
+  ].filter((entry) => typeof entry.task === "string" && entry.task.trim());
+
+  return entries.map((entry) => ({
+    ...entry,
+    status: "Subject to Clinician Review",
+  }));
+};
 
 // @desc    Get dashboard summary metrics for resolved patient profile
 // @route   GET /api/dashboard/summary
@@ -75,6 +108,39 @@ const getDashboardSummary = async (req, res) => {
       recentRecords = patientRecords.slice(0, 5);
     }
 
+    let latestAssessment = null;
+    let riskTrend = [];
+    let healthRoadmapSummary = [];
+
+    if (shouldQueryRiskAssessments()) {
+      const patientAssessments = await RiskAssessment.find({
+        accountOwnerId,
+        patientProfileId: patientProfile._id,
+      })
+        .sort({ assessmentDate: -1, createdAt: -1 })
+        .limit(12)
+        .select(
+          "assessmentDate mlAssessmentRun predictedDisease probability riskScore riskCategory predictedOutcomeLabel suggestedLabTests roadmap roadmapMilestones clinicallyValidated disclaimer",
+        )
+        .lean();
+
+      if (Array.isArray(patientAssessments) && patientAssessments.length > 0) {
+        latestAssessment = patientAssessments[0];
+        healthRoadmapSummary = buildRoadmapSummaryItems(latestAssessment);
+        riskTrend = [...patientAssessments]
+          .reverse()
+          .filter((item) => typeof item.riskScore === "number")
+          .map((item) => ({
+            month: new Date(item.assessmentDate || item.createdAt || Date.now()).toLocaleDateString(
+              "en-US",
+              { month: "short", day: "numeric" },
+            ),
+            riskScore: item.riskScore,
+            riskCategory: item.riskCategory,
+          }));
+      }
+    }
+
     const summaryData = {
       user: {
         id: owner._id,
@@ -102,18 +168,32 @@ const getDashboardSummary = async (req, res) => {
         activeMedicationsCount,
         drugInteractionsDetected: 0,
       },
-      latestAssessment: null,
-      assessmentStatus: {
-        available: false,
-        message: "No disease risk assessment has been generated yet.",
-      },
-      riskTrend: [],
+      latestAssessment,
+      assessmentStatus: latestAssessment
+        ? {
+            available: true,
+            message:
+              latestAssessment.mlAssessmentRun === false
+                ? "Timeline-based secondary risk review loaded (enter BMI & BP for ML 10-year CHD %)."
+                : "Latest 10-year CHD risk estimate loaded (not clinically validated).",
+          }
+        : {
+            available: false,
+            message: "No disease risk assessment has been generated yet.",
+          },
+      riskTrend,
       recentRecords,
-      healthRoadmapSummary: [],
-      roadmapStatus: {
-        available: false,
-        message: "No personalized health roadmap has been generated yet.",
-      },
+      healthRoadmapSummary,
+      roadmapStatus:
+        healthRoadmapSummary.length > 0
+          ? {
+              available: true,
+              message: "Follow-up intervals subject to healthcare professional review.",
+            }
+          : {
+              available: false,
+              message: "No personalized health roadmap has been generated yet.",
+            },
     };
 
     return res.status(200).json({

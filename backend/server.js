@@ -63,6 +63,7 @@ app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/patients", require("./routes/patientRoutes"));
 app.use("/api/dashboard", require("./routes/dashboardRoutes"));
 app.use("/api/records", require("./routes/recordRoutes"));
+app.use("/api/risk-assessments", require("./routes/riskAssessmentRoutes"));
 
 app.use('/api/interactions', require('./routes/interactionRoutes'));
 app.use('/api/interactions', require('./routes/interactionRoutes').handleError);

@@ -1,0 +1,139 @@
+{
+  "target_disease": "10-Year Coronary Heart Disease (TenYearCHD)",
+  "target_column": "TenYearCHD",
+  "selected_model": "Logistic Regression",
+  "feature_columns": [
+    "age",
+    "cigsPerDay",
+    "totChol",
+    "sysBP",
+    "diaBP",
+    "BMI",
+    "heartRate",
+    "glucose",
+    "male",
+    "currentSmoker",
+    "BPMeds",
+    "prevalentStroke",
+    "prevalentHyp",
+    "diabetes",
+    "education"
+  ],
+  "excluded_api_fields": {
+    "familyHistory": "Not present in framingham.csv; excluded from model features and kept display-only/optional in UI and API metadata."
+  },
+  "train_rows": 3392,
+  "held_out_test_rows": 848,
+  "train_positive_rate": 0.1518,
+  "selection_metrics_cv": {
+    "model": "Logistic Regression",
+    "cv_folds": 5,
+    "roc_auc_mean": 0.7314,
+    "roc_auc_std": 0.0321,
+    "pr_auc_mean": 0.3652,
+    "pr_auc_std": 0.0415,
+    "brier_score_mean": 0.1158,
+    "oof_roc_auc": 0.7301,
+    "oof_pr_auc": 0.3517,
+    "oof_brier_score": 0.1158,
+    "default_threshold_0_50": {
+      "accuracy": 0.8555,
+      "precision": 0.6667,
+      "recall": 0.0971,
+      "f1": 0.1695
+    },
+    "cv_optimal_f1_threshold": {
+      "threshold": 0.17,
+      "f1": 0.4002,
+      "recall": 0.6291,
+      "precision": 0.2935,
+      "accuracy": 0.7137
+    }
+  },
+  "all_candidates_cv": [
+    {
+      "model": "Logistic Regression",
+      "cv_folds": 5,
+      "roc_auc_mean": 0.7314,
+      "roc_auc_std": 0.0321,
+      "pr_auc_mean": 0.3652,
+      "pr_auc_std": 0.0415,
+      "brier_score_mean": 0.1158,
+      "oof_roc_auc": 0.7301,
+      "oof_pr_auc": 0.3517,
+      "oof_brier_score": 0.1158,
+      "default_threshold_0_50": {
+        "accuracy": 0.8555,
+        "precision": 0.6667,
+        "recall": 0.0971,
+        "f1": 0.1695
+      },
+      "cv_optimal_f1_threshold": {
+        "threshold": 0.17,
+        "f1": 0.4002,
+        "recall": 0.6291,
+        "precision": 0.2935,
+        "accuracy": 0.7137
+      }
+    },
+    {
+      "model": "Random Forest Classifier",
+      "cv_folds": 5,
+      "roc_auc_mean": 0.7187,
+      "roc_auc_std": 0.0364,
+      "pr_auc_mean": 0.3398,
+      "pr_auc_std": 0.0333,
+      "brier_score_mean": 0.1178,
+      "oof_roc_auc": 0.7172,
+      "oof_pr_auc": 0.3278,
+      "oof_brier_score": 0.1178,
+      "default_threshold_0_50": {
+        "accuracy": 0.8502,
+        "precision": 0.5443,
+        "recall": 0.0835,
+        "f1": 0.1448
+      },
+      "cv_optimal_f1_threshold": {
+        "threshold": 0.23,
+        "f1": 0.3848,
+        "recall": 0.5029,
+        "precision": 0.3117,
+        "accuracy": 0.7559
+      }
+    },
+    {
+      "model": "Gradient Boosting Classifier",
+      "cv_folds": 5,
+      "roc_auc_mean": 0.7166,
+      "roc_auc_std": 0.0326,
+      "pr_auc_mean": 0.335,
+      "pr_auc_std": 0.0413,
+      "brier_score_mean": 0.1183,
+      "oof_roc_auc": 0.7149,
+      "oof_pr_auc": 0.3273,
+      "oof_brier_score": 0.1183,
+      "default_threshold_0_50": {
+        "accuracy": 0.8496,
+        "precision": 0.5238,
+        "recall": 0.1068,
+        "f1": 0.1774
+      },
+      "cv_optimal_f1_threshold": {
+        "threshold": 0.16,
+        "f1": 0.3895,
+        "recall": 0.6194,
+        "precision": 0.2841,
+        "accuracy": 0.7052
+      }
+    }
+  ],
+  "risk_category_thresholds": {
+    "low_max_exclusive": 0.15,
+    "moderate_max_exclusive": 0.3,
+    "high_min_inclusive": 0.3,
+    "note": "Calibrated probability tiers reflecting 15.18% baseline 10-year CHD incidence; not clinically validated."
+  },
+  "clinically_validated": false,
+  "disclaimer": "This model was trained on the Framingham educational/teaching dataset and is NOT clinically validated. Outputs are statistical estimates for academic demonstration and healthcare-professional discussion only, not a medical diagnosis.",
+  "trained_at_utc": "2026-12-18T14:01:32.845815+00:00"
+}

@@ -1,0 +1,54 @@
+{
+  "configVersion": "1.0.0",
+  "clinicianReviewRequired": true,
+  "reviewNotice": "These monitoring intervals and follow-up topics are configurable preventive templates subject to review and customization by a qualified healthcare professional. They do not prescribe medications, dosages, or diagnostic orders.",
+  "intervalsByRiskCategory": {
+    "Low": {
+      "threeMonth": {
+        "title": "Routine Lifestyle & Baseline Self-Tracking",
+        "summary": "Review everyday lifestyle habits (balanced nutrition, physical activity, sleep) and record periodic home blood pressure or weight logs to discuss at your next routine visit."
+      },
+      "sixMonth": {
+        "title": "Mid-Year Preventive Check-In",
+        "summary": "Track blood pressure and BMI trends and confirm with your healthcare provider whether any routine preventive screening updates are due."
+      },
+      "oneYear": {
+        "title": "Annual Preventive Health Review",
+        "summary": "Schedule an annual wellness check-up with a healthcare professional to review overall cardiovascular risk factors and determine if baseline labs should be refreshed."
+      }
+    },
+    "Moderate": {
+      "threeMonth": {
+        "title": "Structured Lifestyle & Vitals Follow-Up",
+        "summary": "Keep a consistent log of home blood pressure readings, physical activity, and dietary habits, and review suggested baseline labs with your healthcare provider."
+      },
+      "sixMonth": {
+        "title": "6-Month Clinical Risk & Metabolic Review",
+        "summary": "Meet with a healthcare professional to review 6-month trends in blood pressure, weight, and any clinician-ordered metabolic or lipid lab results."
+      },
+      "oneYear": {
+        "title": "1-Year Comprehensive Cardiovascular Re-Assessment",
+        "summary": "Conduct an annual comprehensive preventive follow-up with your doctor to re-evaluate overall 10-year cardiovascular risk and update your monitoring plan."
+      }
+    },
+    "High": {
+      "threeMonth": {
+        "title": "Prompt Clinician Discussion & Close Vitals Tracking",
+        "summary": "Discuss this elevated risk estimate promptly with a healthcare professional, maintain a regular blood pressure log, and review any clinician-advised follow-up evaluations."
+      },
+      "sixMonth": {
+        "title": "6-Month Focused Preventive Progress Check",
+        "summary": "Review 6-month progress on blood pressure, lifestyle changes, and any clinician-supervised follow-up lab trends with your healthcare team."
+      },
+      "oneYear": {
+        "title": "1-Year Longitudinal Cardiovascular Re-Evaluation",
+        "summary": "Complete a thorough annual cardiovascular and metabolic review with your healthcare provider to reassess risk trajectory and ongoing monitoring intervals."
+      }
+    }
+  },
+  "contextualTopics": {
+    "elevatedBloodPressure": "Consider tracking home blood pressure readings and discussing target ranges with your healthcare provider.",
+    "elevatedGlucoseOrDiabetes": "Consider reviewing glycemic trends and nutrition/monitoring goals with your clinician.",
+    "currentSmoker": "Consider discussing evidence-based smoking cessation support resources with a healthcare professional."
+  }
+}

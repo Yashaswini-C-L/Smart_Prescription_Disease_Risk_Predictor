@@ -63,8 +63,14 @@ data/.ddi-mongo/
 **/.env
 uploads/
 **/uploads/
+frontend/dist-ddi/
+frontend/build/
+frontend/coverage/
+
+# ML Datasets (keep raw CSVs out of Git)
+ml-service/dataset/*
+!ml-service/dataset/.gitkeep
 
 # Uploaded medical documents
 backend/uploads/*
-!backend/uploads/
 !backend/uploads/.gitkeep
