@@ -11,6 +11,8 @@ import UploadPrescription from './pages/UploadPrescription';
 import UploadLabReport from './pages/UploadLabReport';
 import RecordDetail from './pages/RecordDetail';
 import DrugInteractions from './pages/DrugInteractions';
+import RiskAssessment from './pages/RiskAssessment';
+import HealthRoadmap from './pages/HealthRoadmap';
 import Login from './pages/Login';
 import Register from './pages/Register';
 
@@ -28,20 +30,6 @@ const ProtectedRoute = ({ children }) => {
 
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 };
-
-// Module Placeholder Component for Member 2, 3, 4
-const ModulePlaceholder = ({ title, member, description }) => (
-  <div className="bg-white rounded-xl shadow-card border border-ivory-dark p-5 sm:p-8 text-center max-w-xl mx-auto my-6 sm:my-12">
-    <div className="w-12 h-12 bg-ivory rounded-full flex items-center justify-center mx-auto mb-4 text-forest font-bold">
-      {member.charAt(0)}
-    </div>
-    <h2 className="text-base sm:text-lg font-bold text-forest-dark mb-2">{title}</h2>
-    <p className="text-xs text-gray-500 mb-4 leading-relaxed">{description}</p>
-    <span className="inline-block px-3 py-1 bg-sage-light/30 border border-sage/50 text-forest text-xs rounded-full font-medium">
-      Assigned to {member}
-    </span>
-  </div>
-);
 
 function App() {
   return (
@@ -72,28 +60,10 @@ function App() {
             <Route path="timeline/upload-lab-report" element={<UploadLabReport />} />
             <Route path="timeline/:id" element={<RecordDetail />} />
 
-            {/* Reserved Module Routes for teammates */}
+            {/* Module 3 & Module 4 Routes */}
             <Route path="interactions" element={<DrugInteractions />} />
-            <Route
-              path="risk-assessment"
-              element={
-                <ModulePlaceholder
-                  title="Disease Risk Assessment (ML)"
-                  member="Member 4"
-                  description="Machine Learning risk predictor and diagnostic lab tests suggestion will be integrated here."
-                />
-              }
-            />
-            <Route
-              path="roadmap"
-              element={
-                <ModulePlaceholder
-                  title="Health Monitoring Roadmap"
-                  member="Member 4"
-                  description="Structured 3-month, 6-month, and 1-year preventive follow-up plans will be integrated here."
-                />
-              }
-            />
+            <Route path="risk-assessment" element={<RiskAssessment />} />
+            <Route path="roadmap" element={<HealthRoadmap />} />
           </Route>
 
             {/* Catch all */}

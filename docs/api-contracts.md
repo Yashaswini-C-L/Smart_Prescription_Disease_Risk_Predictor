@@ -517,92 +517,57 @@ Neither route below is implemented yet in local `main` (and Member 3's `backend/
 
 ## 6. Module 4: Disease Risk and Health Roadmap
 
-**Status:** Proposed Node.js integration; FastAPI heuristic stub only  
-**Owner:** Member 4 (`member-4-ml-roadmap`)
+**Status:** Implemented on `member-4-ml-prediction` branch (`ml-service` Logistic Regression pipeline + Node.js `/api/risk-assessments` + React `/risk-assessment` and `/roadmap` pages)  
+**Owner:** Member 4 (`member-4-ml-prediction`)
 
-The Node.js `/api/risk-assessments` endpoints and persistence layer are not yet implemented.
-
-### 6.1 FastAPI prediction stub
+### 6.1 FastAPI prediction service (`ml-service`)
 
 - **Method:** `POST`
-- **Service endpoint:** `http://localhost:8000/predict`
-- **Status:** Heuristic stub; not a validated clinical prediction model.
-- **Design boundary:** The FastAPI service should remain a stateless inference service. The Node.js gateway should validate the authenticated patient context and send sanitized feature values. The ML service should not query MongoDB directly or trust client-supplied owner IDs.
-
-**Illustrative request body**
-
-```json
-{
-  "age": 52,
-  "gender": "male",
-  "bmi": 28.4,
-  "systolicBp": 138,
-  "diastolicBp": 88,
-  "fastingBloodSugar": 126,
-  "cholesterol": 210,
-  "smoking": false,
-  "familyHistory": true
-}
-```
-
-This is an interface example, not a claim that the model is clinically validated or that its output is suitable for diagnosis.
+- **Service endpoint:** `http://localhost:8000/predict` (plus `GET /`, `GET /model-info`, `POST /lab-recommendations`, `GET /monitoring-roadmap/config`, `POST /monitoring-roadmap`)
+- **Status:** Implemented (`Logistic Regression` trained on Framingham `framingham.csv` for 10-year Coronary Heart Disease `TenYearCHD` risk; **not clinically validated**).
+- **Design boundary:** The FastAPI service remains a stateless inference service. The Node.js gateway validates the authenticated patient context and sends sanitized feature values. `familyHistory` is accepted for display context only and excluded from Framingham model scoring.
 
 ### 6.2 Node.js gateway: run and save risk assessment
 
 - **Method:** `POST`
 - **Endpoint:** `/api/risk-assessments`
-- **Status:** Proposed; not implemented.
+- **Status:** Implemented (`protect` + `resolvePatientContext()`).
 - **Authentication:** Required.
 
-**Proposed request body**
+**Request body**
 
 ```json
 {
   "patientProfileId": "673cf902...",
   "inputMetrics": {
     "bmi": 28.4,
-    "systolicBp": 138,
+    "systolicBp": 142,
     "diastolicBp": 88,
     "fastingBloodSugar": 126,
-    "cholesterol": 210,
-    "smoking": false,
+    "cholesterol": 240,
+    "smoking": true,
+    "cigsPerDay": 10,
     "familyHistory": true
   }
 }
 ```
 
-**Proposed behavior**
+**Implemented behavior**
 
-1. Validate `patientProfileId` against the authenticated account owner and require an active profile.
-2. Source authoritative age, gender, and profile context from the validated patient profile.
-3. Validate and sanitize submitted measurements.
-4. Call the FastAPI `/predict` endpoint.
-5. Persist the result with both account-owner and patient-profile references.
-6. Clearly identify the result as an estimate and avoid presenting an unvalidated heuristic as a clinical diagnosis.
-
-**Illustrative response:** `201 Created`
-
-```json
-{
-  "success": true,
-  "message": "Risk assessment saved successfully",
-  "data": {
-    "_id": "673d...",
-    "accountOwnerId": "673cf901...",
-    "patientProfileId": "673cf902...",
-    "createdAt": "2026-11-24T10:00:00.000Z"
-  }
-}
-```
+1. Validates `patientProfileId` against the authenticated account owner and requires an active profile.
+2. Sources authoritative `age` and `gender` from the validated `PatientProfile` when available.
+3. Validates and sanitizes submitted measurements (`systolicBp > diastolicBp`, bounded vitals/labs).
+4. Calls FastAPI `POST /predict` via `backend/services/mlServiceClient.js`.
+5. Persists the result in `RiskAssessment` (`riskassessments`) with `accountOwnerId` and `patientProfileId`, including calibrated `riskScore`, `riskCategory`, `suggestedLabTests`, `roadmap`, `roadmapMilestones`, and non-clinical-validation disclaimers.
+6. Registers cascade cleanup on `ACCOUNT_CASCADE_CLEANUP_HANDLERS`.
 
 ### 6.3 Risk-assessment and roadmap history
 
-- **Method:** `GET`
-- **Endpoint:** `/api/risk-assessments?patientProfileId=<id>`
-- **Status:** Proposed; not implemented.
+- **Methods and endpoints:**
+  - `GET /api/risk-assessments?patientProfileId=<id>&limit=20`
+  - `GET /api/risk-assessments/:id?patientProfileId=<id>`
+- **Status:** Implemented (`protect` + `resolvePatientContext()`).
 - **Authentication:** Required.
-
-The future endpoint must validate the active patient profile and return only assessments and roadmap milestones belonging to the authenticated owner and that patient profile.
 
 ---
 
